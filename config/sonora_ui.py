@@ -32,15 +32,31 @@ def clip(text, width):
 
 
 def wrap(text, width, limit):
-    """Wrap the active lyric or track title without splitting wide characters."""
+    """Balance short phrases across two lines, measuring terminal cells."""
     text = clean(text).strip()
     lines = []
-    while len(lines) + 1 < limit and wcswidth(text) > width and width > 2:
-        prefix = clip(text, width)[:-1]
-        split = prefix.rfind(" ")
-        if split < width // 3:
-            split = len(prefix)
-        lines.append(text[:split])
+    while len(lines) + 1 < limit and width > 2:
+        total = wcswidth(text)
+        if total <= width:
+            break
+        split = 0
+        used = 0
+        balanced = []
+        for i, char in enumerate(text):
+            if char == " ":
+                split = i
+                remaining = total - used - 1
+                if remaining <= width:
+                    balanced.append((abs(used - remaining), i))
+            used += max(0, wcwidth(char))
+            if used > width:
+                split = split or i
+                break
+        if balanced:
+            split = min(balanced)[1]
+        if not split:
+            break
+        lines.append(text[:split].rstrip())
         text = text[split:].lstrip()
     return [*lines, clip(text, width)]
 
@@ -104,9 +120,11 @@ class View:
             if key is not None:
                 self.hits.append((row, x, x + wcswidth(text), key))
 
-    def center(self, row, text, style=0, key=None):
-        text = clip(text, self.width)
-        self.put(row, self.left + (self.width - wcswidth(text)) // 2, text, style, key=key)
+    def center(self, row, text, style=0, key=None, *, left=None):
+        left = self.left if left is None else left
+        width = self.right - left
+        text = clip(text, width)
+        self.put(row, left + (width - wcswidth(text)) // 2, text, style, key=key)
 
     def shortcuts(self, row, items):
         # The whole key-and-label pair is clickable, including the gap.
@@ -201,21 +219,25 @@ class View:
             rows = size
         room = self.right - start
         title = wrap(app.meta["xesam:title"], room, 2 if rows >= 5 else 1)
-        y = top + max(0, (rows - len(title) - 3) // 2)
+        side_progress = show_art and rows >= 7 and room >= 19
+        controls = top + rows - (3 if side_progress else 1)
+        y = top + max(0, (controls - top - len(title) - 2) // 2)
         for line in title:
-            self.put(y, start, line, curses.A_BOLD)
+            self.center(y, line, curses.A_BOLD, left=start)
             y += 1
-        self.put(y, start, " · ".join(app.meta.get("xesam:artist", [])), self.rose)
+        self.center(y, " · ".join(app.meta.get("xesam:artist", [])), self.rose, left=start)
         if rows >= 5:
-            self.put(y + 1, start, app.meta.get("xesam:album", ""), self.muted)
+            self.center(y + 1, app.meta.get("xesam:album", ""), self.muted, left=start)
         pause = "" if app.status == "Playing" else ""
-        controls = top + rows - 1 - int(rows >= 8)
-        self.put(controls, start, "  ", self.accent, key="b")
-        self.put(controls, start + 5, f"  {pause}  ", self.selected, key=" ")
-        self.put(controls, start + 12, "  ", self.accent, key="n")
-        progress = top + rows + int(roomy)
+        middle = start + (room - 1) // 2
+        spread = min(10, room // 3)
+        self.put(controls, middle - spread - 1, "  ", self.accent, key="b")
+        self.put(controls, middle - 2, f"  {pause}  ", self.selected, key=" ")
+        self.put(controls, middle + spread - 1, "  ", self.accent, key="n")
+        progress = top + rows - 1 if side_progress else top + rows + int(roomy)
         if progress < self.height - 3:
-            self.progress(progress, app.position, app.meta.get("mpris:length", 0))
+            self.progress(progress, start if side_progress else self.left,
+                          app.position, app.meta.get("mpris:length", 0))
         tabs = progress + 1 + int(roomy)
         end = self.height - (5 if roomy else 3)
         if end - tabs < 2:
@@ -233,15 +255,15 @@ class View:
         else:
             self.lyrics(app, start, end)
 
-    def progress(self, y, position, length):
+    def progress(self, y, start, position, length):
         left = timestamp(position)
         right = timestamp(length) if length else "--:--"
-        size = self.width - len(left) - len(right) - 2
-        self.put(y, self.left, left, self.rose)
+        size = self.right - start - len(left) - len(right) - 2
+        self.put(y, start, left, self.rose)
         self.put(y, self.right - len(right), right, self.muted)
         if size > 0:
             at = min(size - 1, int(position * size / length)) if length > 0 else 0
-            x = self.left + len(left) + 1
+            x = start + len(left) + 1
             self.put(y, x, "━" * at + "●", self.rose)
             self.put(y, x + at + 1, "─" * (size - at - 1), self.muted)
 
@@ -255,20 +277,23 @@ class View:
         else:
             index = app.line_index
         current = app.lines[index] if index >= 0 else ""
-        main = wrap(current or "♪", self.width, min(3, end - start))
-        top = max(start, mid - len(main) // 2)
+        width = self.width - 2 if self.width >= 30 else self.width
+        main = wrap(current or "♪", width, min(3, end - start))
+        top = start + (end - start - len(main)) // 2
         for i, line in enumerate(main):
             self.center(top + i, line, self.title)
-        # Leave a line of breathing room around the current phrase.
+        # Show one phrase on each side, keeping space around the active line.
         gap = int(end - start >= len(main) + 4)
-        for y in range(top - gap - 1, start - 1, -1):
-            before = index - (top - gap - y)
-            if before >= 0:
-                self.center(y, app.lines[before], self.muted)
-        for y in range(top + len(main) + gap, end):
-            after = index + 1 + y - top - len(main) - gap
-            if after < len(app.lines):
-                self.center(y, app.lines[after], self.muted)
+        before = top - gap
+        after = top + len(main) + gap
+        if index > 0 and before > start:
+            previous = wrap(app.lines[index - 1], width, min(2, before - start))
+            for y, line in enumerate(previous, before - len(previous)):
+                self.center(y, line, self.muted)
+        if index + 1 < len(app.lines) and after < end:
+            following = wrap(app.lines[index + 1], width, min(2, end - after))
+            for y, line in enumerate(following, after):
+                self.center(y, line, self.muted)
 
     def spectrum(self, app, start, end):
         mid = (start + end) // 2

@@ -59,9 +59,11 @@ Buka tab Ghostty baru. Klik panel kanan dan tekan `o` untuk membuka Sonora. Puta
 | `←` / `→` | Lagu sebelumnya atau berikutnya. |
 | `l` / `v` | Lirik atau spektrum audio. Lirik mengikuti posisi lagu jika waktu tiap baris tersedia. |
 | `o` | Buka Sonora. |
-| `q` | Tutup panel musik dari tampilan pemutar. |
+| `q` | Tutup panel musik. Untuk membukanya lagi dari shell kiri, tekan `Ctrl+b`, lepas, lalu `Shift+s`. |
 | `Ctrl+b`, lalu `Shift+s` | Sembunyikan atau buka kembali panel kanan. |
 | `fv` di shell kiri | Sembunyikan atau tampilkan Pinfetch di atas. |
+
+Di panel 47 × 28, progres lagu ada di samping sampul. Tampilan lirik memusatkan baris aktif di antara baris sebelumnya dan berikutnya. Jika sumber lirik menyisipkan spasi di antara huruf, panel membaca versi lain dari cache lokal Sonora untuk mencari batas kata yang cocok. Waktu lirik mengikuti versi yang diputar.
 
 ## Kalau panel belum muncul
 
