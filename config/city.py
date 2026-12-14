@@ -1,6 +1,7 @@
 """Pinfetch's harbour through the day. Each terminal cell holds two pixels."""
 
 from dataclasses import dataclass
+from datetime import datetime
 import math
 import os
 from random import Random
@@ -9,16 +10,23 @@ import signal
 import sys
 import time
 
+import city_life
+import city_sky
+from city_sky import blend
+from city_weather import Weather
+
 INK, DEEP = 0x111329, 0x1B1B38
 PINK, LAMP = 0xFB849E, 0xFFDAA6
 FPS = 6
 DEMO_SECONDS = 36
 FIRST_TRAIN = 7*60
-PREVIEWS = {"pagi": 7*60, "siang": 12*60, "sore": 17*60+15, "malam": 21*60}
+PREVIEWS = {"pagi": 7*60, "siang": 12*60, "sore": 17*60+15, "malam": 21*60,
+            "kapal": 5*60+30, "hujan": 18*60+20, "badai": 22*60,
+            "bulan": 0, "kembang-api": 0}
 
 
 def scene_minute(mode, elapsed):
-    if mode == "siklus":
+    if mode in ("siklus", "demo"):
         return (5*60 + int(elapsed * 1440 / DEMO_SECONDS)) % 1440
     if mode in PREVIEWS:
         return PREVIEWS[mode]
@@ -26,9 +34,22 @@ def scene_minute(mode, elapsed):
     return 60 * now.tm_hour + now.tm_min
 
 
-def blend(a, b, amount):
-    return sum(round((a >> n & 255) * (1 - amount) + (b >> n & 255) * amount) << n
-               for n in (16, 8, 0))
+def preview_weather(mode, elapsed):
+    if mode == "demo":
+        t = elapsed % DEMO_SECONDS
+        if 10 <= t < 16:
+            return ("berawan", "gerimis", "hujan", "badai", "hujan", "berawan")[int(t)-10]
+    return mode if mode in city_sky.RAIN else None
+
+
+def apartment_light(x, y, minute):
+    # A stable household schedule keeps the same windows dark across midnight.
+    household = ((x * 953 + y * 313 + x*y * 17) * 747796405) & 0xffffffff
+    if household % 7 == 0:
+        return 1
+    bedtime = 21*60 + (household >> 8) % 180
+    wake = 4*60 + (household >> 16) % 120
+    return max(0., min(1., (minute-wake)/6, (bedtime-minute)/6))
 
 
 @dataclass(frozen=True)
@@ -82,11 +103,27 @@ def rect(pixels, x, y, w, h, color):
 
 
 class Bay:
-    def __init__(self, width, height, minute=None):
+    def __init__(self, width, height, minute=None, *, weather=None, mode="auto",
+                 elapsed=0, seed=0, timestamp=None):
         self.w, self.h = width, height
         self.minute = scene_minute("auto", 0) if minute is None else minute
-        self.light = light_at(self.minute)
+        self.mode, self.seed, self.weather = mode, seed, weather
+        self.cover = city_sky.COVER.get(weather, 0)
+        self.rain = weather in city_sky.RAIN
+        self.drops = city_sky.drops(width, height, weather)
+        self.light = city_sky.overcast(light_at(self.minute), weather)
         self.day = self.light.daylight
+        if timestamp is None:
+            timestamp = time.time()
+        self.celebrate = mode == "kembang-api" or (mode == "auto" and
+            city_sky.celebration(datetime.fromtimestamp(timestamp).strftime("%d-%m"), self.minute))
+        if mode == "bulan":
+            self.angle = math.tau * ((elapsed / 12 + .125) % 1)
+        elif mode == "demo":
+            # Run a lunar month between dusk and the following sunrise.
+            self.angle = math.tau * (((elapsed - 19) % DEMO_SECONDS) / 19)
+        else:
+            self.angle = city_sky.moon_angle(timestamp)
         self.random = Random(411)
         self.shore = round(height * .64)
         self.rail = round(height * .84)
@@ -98,10 +135,14 @@ class Bay:
         self.disc_x = round(width * (.35 + .50*phase + (.04 if self.sun else .09)*rise))
         self.disc_y = round(height * (.60 - (.44 if self.sun else .39)*rise**.72))
         since_rise = (self.minute - 6*60) % (12*60)
-        self.glint = min(1., since_rise / 20, (12*60 - since_rise) / 20)
+        self.glint = min(1., since_rise / 20, (12*60 - since_rise) / 20) * (1-self.cover)
+        self.beam = self.glint * (1 if self.sun else (1-math.cos(self.angle))*.5)
         self.stars, self.windows, self.ripples = [], [], []
         self.sky()
+        sky = [row[:] for row in self.base[:self.shore]]
         self.skyline()
+        self.horizon = [next((y for y in range(self.shore) if self.base[y][x] != sky[y][x]),
+                             self.shore) for x in range(width)]
         self.water()
         self.bridge()
         self.train = train_cars(self.day) if self.minute >= FIRST_TRAIN else None
@@ -110,13 +151,15 @@ class Bay:
         w, h, r = self.w, self.h, self.random
         colors = self.light.sky
         self.base = []
+        shades = []
         for y in range(h):
             p = min(4.99, 4.55 * y / self.shore)
             shade = blend(colors[int(p)], colors[int(p) + 1], p % 1)
+            shades.append(shade)
             self.base.append([shade] * w)
         sky = self.base
         # Keep the random sequence identical at every hour so buildings stay put.
-        stars = max(0., 1 - 2*self.day)
+        stars = max(0., 1 - 2*self.day) * max(0., 1-self.cover*2)
         for _ in range(w * self.shore // 87):
             x, y = r.randrange(w), r.randrange(max(1, self.shore * 2 // 3))
             color = r.choice([0x8C80BA, 0xB5AFD8, 0x8577AB, 0xF0CFD7])
@@ -140,11 +183,17 @@ class Bay:
                 d = math.hypot(dx, dy)
                 if d <= radius + .15:
                     tone = edge if d > radius-.6 or dy > radius*.55 else center
+                    if not self.sun:
+                        # Shade a sphere with a distant sun. The fractional rim
+                        # keeps the bright side from forming a ring at new moon.
+                        z = math.sqrt(max(0, (radius+.25)**2 - d*d))
+                        if dx*math.sin(self.angle) <= z*math.cos(self.angle):
+                            tone = blend(shades[y], colors[0], .21)
+                        elif (dx-radius*.4)**2 + (dy+radius*.4)**2 < radius**2*.075:
+                            tone = 0xFFE6C5
                     sky[y][x] = blend(sky[y][x], tone, self.glint)
-                    if not self.sun and (dx-radius*.4)**2 + (dy+radius*.4)**2 < radius**2*.075:
-                        sky[y][x] = blend(sky[y][x], 0xFFE6C5, self.glint)
                 elif d < 2 * radius:
-                    sky[y][x] = blend(sky[y][x], halo, (.48 if self.sun else .24)*self.glint*(2-d/radius)**2)
+                    sky[y][x] = blend(sky[y][x], halo, (.48 if self.sun else .24)*self.beam*(2-d/radius)**2)
 
         # Horizontal banks of cloud catch the last light along their lower edges.
         for px, py, length in [(-.05,.26,.21), (.39,.15,.16), (.71,.32,.34),
@@ -156,8 +205,17 @@ class Bay:
                 start = x + r.randrange(span*2//3)
                 thick = r.randint(1, max(1, round(h*.045)))
                 rect(sky, start, y-thick, r.randint(2, span//3+1), thick, shade)
-            rect(sky, x+span//4, y, span//2, 1, blend(shade, blend(0xFFC5C3, 0xFFF8DF, self.day), .3))
+            rect(sky, x+span//4, y, span//2, 1, blend(shade, blend(0xFFC5C3, 0xFFF8DF, self.day), .3*(1-self.cover)))
             rect(sky, x-3, y+2, max(2, span//4), 1, shade)
+        if self.cover:
+            # Use a separate stream so the buildings stay put as clouds gather.
+            clouds = Random(341)
+            for i in range(round(self.cover*12)):
+                x, y = clouds.randrange(-w//5, w), clouds.randrange(2, h//3)
+                span = clouds.randrange(w//6, w//2)
+                shade = blend(sky[y][0], self.light.clouds, .23)
+                rect(sky, x, y, span, 1, shade)
+                rect(sky, x + span//4, y-1, span//2, 1, shade)
 
     def skyline(self):
         city, w, shore, r = self.base, self.w, self.shore, self.random
@@ -193,7 +251,8 @@ class Bay:
                     for xx in range(x+1, x+width, 2):
                         if 0 <= xx < w and r.random() < .43:
                             strength = .45 if far else r.choice([.5, .8, 1])
-                            glow = blend(shade, light, strength * (1 - .92*self.day))
+                            level = apartment_light(xx, yy, self.minute)
+                            glow = blend(shade, light, strength * (1 - .92*self.day) * level)
                             city[yy][xx] = glow
                             if not far and r.random() < .20:
                                 self.windows.append((xx, yy, glow, shade, r.randrange(18)))
@@ -228,10 +287,16 @@ class Bay:
 
     def water(self):
         r, shore = self.random, self.shore
+        lamps = self.base[shore-2]
         for y in range(shore, self.h):
             p = (y-shore) / (self.h-shore)
             shade = blend(self.light.water, self.light.depth, p**.65)
             self.base[y] = [shade] * self.w
+            if self.rain:
+                # Longer reflections of the quay lights on the rain-dark water.
+                for x in range(1, self.w, 6):
+                    dx = (x + 2*y) % 5 // 2
+                    rect(self.base, x+dx-1, y, dx+1, 1, blend(shade, lamps[x], .52*(1-p)))
             for x in range(self.w):
                 if r.random() < .26:
                     glow = blend(self.base[shore-2][x], self.light.sky[2], self.day)
@@ -239,7 +304,7 @@ class Bay:
                     self.ripples.append((x, y, r.choice((1,2,3)), color, r.randrange(14)))
             x = self.disc_x + r.randint(-2,2)
             reflection = 0xFFF3B8 if self.sun else 0xFFCCA8
-            color = blend(shade, reflection, r.uniform(.38,.83)*self.glint)
+            color = blend(shade, reflection, r.uniform(.38,.83)*self.beam)
             self.ripples.append((x, y, r.randint(2,6), color, r.randrange(14)))
 
     def bridge(self):
@@ -257,12 +322,19 @@ class Bay:
         for x in range(6,w,39):
             rect(b, x, y-10, 1, 10, INK)
             rect(b, x-2, y-9, 5, 1, INK)
+        if self.rain:
+            for x in range(1, w, 3):
+                color = b[self.shore-2][x]
+                b[y][x] = blend(0x626491, color, .68)
+                b[y][x-1] = blend(0x626491, color, .33)
 
     def frame(self, seconds, *, demo=False):
         grid = [row[:] for row in self.base]
+        showcase = self.mode == "demo"
+        t = seconds % DEMO_SECONDS if demo else seconds
         for x, y, color, phase in self.stars:
             if grid[y][x] == color and (int(seconds*2)+phase) % 28 < 3:
-                grid[y][x] = blend(color, 0xFFEED6, .6*(1 - 2*self.day))
+                grid[y][x] = blend(color, 0xFFEED6, .6*(1 - 2*self.day)*(1-self.cover))
         for x, y, light, shade, phase in self.windows:
             if grid[y][x] == light and (int(seconds)+phase) % 18 < 4:
                 grid[y][x] = shade
@@ -278,9 +350,23 @@ class Bay:
                 for xx in range(max(0,start), min(self.w,start+length)):
                     if grid[y][xx] not in (INK, 0x302645):
                         grid[y][xx] = color
-        # No service between midnight and 07:00, including the headlight beam.
-        if self.train is None:
-            return grid
+        if self.weather == "badai":
+            city_sky.lightning(grid, self.horizon, t, self.seed, showcase)
+        if self.celebrate or (showcase and 27.5 <= t < 34):
+            city_sky.fireworks(grid, self.horizon, self.shore, t-27.5 if showcase else t)
+        elif self.cover < .5:
+            city_sky.plane(grid, self.horizon, t, showcase)
+            if not self.sun and self.day < .2:
+                city_sky.meteor(grid, self.horizon, t, self.seed, showcase)
+        city_life.boat(grid, t, self.day, self.minute, self.shore, self.rail, demo=demo)
+        if self.train is not None:
+            self.draw_train(grid, t, demo)
+        city_life.rooftop(grid, t, self.day, demo=demo, rainy=self.rain)
+        if self.drops:
+            city_sky.precipitation(grid, self.drops, self.weather, t, self.shore, self.rail)
+        return grid
+
+    def draw_train(self, grid, seconds, demo):
         length = len(self.train[0])
         if demo:
             # Fit one whole crossing in the compressed timetable.
@@ -298,7 +384,6 @@ class Bay:
                 pixel = row[x-left]
                 if pixel:
                     grid[self.rail-len(self.train)+dy][x] = pixel
-        return grid
 
 
 def train_cars(daylight=0):
@@ -357,6 +442,8 @@ def run(mode="auto"):
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGTSTP):
         signal.signal(sig, signal.default_int_handler)
     started = time.monotonic()
+    weather = Weather() if mode == "auto" else None
+    seed = time.time_ns()
     previous = size = scene = None
     try:
         while True:
@@ -372,9 +459,12 @@ def run(mode="auto"):
                 previous = None
             elapsed = now - started
             minute = scene_minute(mode, elapsed)
-            if scene is None or minute != scene.minute:
-                scene = Bay(size.columns, size.lines*2, minute)
-            grid = scene.frame(elapsed, demo=mode == "siklus")
+            condition = weather.current() if weather else preview_weather(mode, elapsed)
+            if (scene is None or minute != scene.minute or condition != scene.weather
+                    or mode == "bulan"):
+                scene = Bay(size.columns, size.lines*2, minute, weather=condition,
+                            mode=mode, elapsed=elapsed, seed=seed)
+            grid = scene.frame(elapsed, demo=mode in ("siklus", "demo"))
             paint(grid, previous)
             previous = grid
             if select.select([0], [], [], max(0, now + 1/FPS - time.monotonic()))[0]:

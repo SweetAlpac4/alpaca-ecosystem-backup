@@ -43,12 +43,15 @@ if [[ ${functions[kota]-} == *'_pinfetch_city_preview'* ]] ||
   function kota {
     if (( $# <= 1 )); then
       case ${1:-auto} in
-        auto|pagi|siang|sore|malam|siklus)
+        cuaca)
+          /usr/bin/python3 "$HOME/.config/pinfetch/city_weather.py"
+          return $? ;;
+        auto|pagi|siang|sore|malam|siklus|demo|kapal|bulan|hujan|badai|kembang-api)
           typeset -g _pinfetch_city_preview=${1:-auto}
           return 0 ;;
       esac
     fi
-    print -u2 'Gunakan kota [pagi|siang|sore|malam|siklus]'
+    print -u2 'Gunakan kota [demo|siklus|pagi|siang|sore|malam|cuaca|hujan|badai|kapal|bulan|kembang-api]'
     return 1
   }
 fi
