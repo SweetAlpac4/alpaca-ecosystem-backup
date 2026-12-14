@@ -1,3 +1,4 @@
+command = /usr/bin/zsh
 config-file = auto/theme.ghostty
 minimum-contrast = 3
 faint-opacity = 0.90
