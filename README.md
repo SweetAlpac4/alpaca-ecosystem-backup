@@ -23,7 +23,7 @@ Pasang Ghostty 1.4+, Fastfetch, dan `kitten` dari Kitty. Pastikan ketiganya ters
 Di Ubuntu, pasang dependensi panel dengan perintah berikut.
 
 ```sh
-sudo apt install git zsh tmux flatpak pipewire-bin python3 python3-gi python3-wcwidth python3-numpy
+sudo apt install git zsh tmux procps flatpak pipewire-bin python3 python3-gi python3-wcwidth python3-numpy
 ```
 
 Pasang [Sonora versi Flatpak](https://github.com/sonorahq/sonora#flatpak), buka aplikasinya, lalu masuk ke akun Spotify dan pilih Spotify sebagai layanan aktif. Login dilakukan di Sonora pada tiap perangkat.
@@ -46,6 +46,12 @@ cd pinfetch-backup
 Skrip memasang Pinfetch, panel musik, konfigurasi Ghostty dan tmux, lalu menambahkan startup otomatis serta perintah `fv` ke `.zshrc`. Salinan berkas yang diganti disimpan di `~/.local/state/pinfetch-backup/before-restore-*/`. Skrip bisa dijalankan ulang setelah `git pull`.
 
 Buka tab Ghostty baru. Klik panel kanan dan tekan `o` untuk membuka Sonora. Putar satu lagu untuk mengecek sampul, lirik, dan spektrum.
+
+## Latar Ghostty
+
+Tekan `Ctrl+b`, lepas, lalu tekan `v` kecil di panel mana pun untuk berganti antara **Kontur** dan **Seigaiha**. Ghostty menggambar satu motif yang menyambung di tiga panel tmux. Perubahan berlaku di semua tab dan jendela Ghostty. Instalasi baru dimulai dengan Kontur. Pilihan terakhir tetap tersimpan setelah terminal ditutup atau setelah menjalankan ulang `restore.py`.
+
+Dari prompt Zsh, jalankan `latar` untuk berganti motif atau pilih langsung dengan `latar seigaiha`, `latar kontur`, atau `latar polos`. Perintah `latar status` menunjukkan pilihan tersimpan. Jika Ghostty belum memuat ulang secara otomatis, tekan `Ctrl+Shift+,`.
 
 ## Kota malam saat terminal menganggur
 
@@ -80,6 +86,7 @@ Pinfetch hanya meminta data saat kalender tampil. Semua tab memakai cache lokal 
 | `q` | Tutup panel musik. Untuk membukanya lagi dari shell kiri, tekan `Ctrl+b`, lepas, lalu `Shift+s`. |
 | `Ctrl+b`, lalu `Shift+s` | Sembunyikan atau buka kembali panel kanan. |
 | `Ctrl+b`, lalu `g` | Berganti antara info sistem dan kalender kontribusi GitHub di panel atas. |
+| `Ctrl+b`, lalu `v` | Berganti antara latar Kontur dan Seigaiha. |
 | `kota` di shell kiri | Tampilkan animasi kota malam sekarang. Ketik untuk kembali. |
 | `fv` di shell kiri | Sembunyikan atau tampilkan Pinfetch di atas. |
 
@@ -100,7 +107,8 @@ Jika Sonora menyediakan romanisasi, panel hanya menampilkan versi huruf Latin se
 |---|---|
 | `~/.config/pinfetch/` | `config/` untuk `config`, `rose.py`, `contributions.py`, `city.py`, `city.zsh`, `boxes.conf`, `images/`, `ghostty.tmux.conf`, dan `sonora*.py` |
 | `~/.local/bin/spotify-panel` | `bin/spotify-panel` |
-| `~/.config/ghostty/` | `ghostty/config.ghostty` dan `ghostty/auto/theme.ghostty` |
+| `~/.local/bin/latar` | `bin/latar` |
+| `~/.config/ghostty/` | `ghostty/config.ghostty`, `ghostty/auto/theme.ghostty`, `ghostty/auto/latar.ghostty`, dan `ghostty/motif/` |
 | `~/.local/share/kitty-pinfetch/pinfetch/` | `runtime/pinfetch/` untuk kode Pinfetch beserta integrasi tmux |
 
 Gunakan `~/.config/pinfetch/images/...` untuk lokasi GIF dan `$HOME` untuk lokasi panel di tmux. Simpan perubahan startup Zsh di `restore.py`. Tinjau `git diff --cached` sebelum commit dan push. Data akun, token, cache musik, serta isi pribadi `.zshrc` tetap di perangkat.

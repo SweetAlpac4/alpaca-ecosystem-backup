@@ -1,4 +1,6 @@
 command = /usr/bin/zsh
 config-file = auto/theme.ghostty
+config-file = auto/latar.ghostty
+custom-shader-animation = false
 minimum-contrast = 3
 faint-opacity = 0.90

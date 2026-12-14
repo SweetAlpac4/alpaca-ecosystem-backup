@@ -57,6 +57,9 @@ def restore():
     backup = None
     for path, content in files.items():
         target = path.resolve()
+        # A subsequent restore keeps the pattern chosen with the latar command.
+        if path == paths.CONFIG_DIR.parent / "ghostty/auto/latar.ghostty" and target.is_file():
+            continue
         mode = 0o755 if path.parent == paths.BIN_DIR else 0o644
         if target.exists():
             current = stat.S_IMODE(target.stat().st_mode)

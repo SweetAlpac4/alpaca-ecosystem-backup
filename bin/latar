@@ -1,0 +1,61 @@
+#!/usr/bin/python3
+"""Switch the static Ghostty pattern without restarting the terminal."""
+
+import argparse
+import fcntl
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+ROOT = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ghostty"
+CHOICE = ROOT / "auto/latar.ghostty"
+OPTIONS = {
+    "kontur": "custom-shader = ../motif/kontur.glsl",
+    "seigaiha": "custom-shader = ../motif/seigaiha.glsl",
+    "polos": "# Polos",
+}
+
+
+def select(name):
+    with CHOICE.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        current = CHOICE.read_text().strip() if CHOICE.exists() else ""
+        active = next((key for key, line in OPTIONS.items() if line == current), "polos")
+        if name == "status":
+            return active
+        if name is None:
+            name = "seigaiha" if active == "kontur" else "kontur"
+        if name != "polos" and not (ROOT / "motif" / f"{name}.glsl").is_file():
+            raise SystemExit(f"Motif {name} tidak ditemukan")
+        # Other tabs may read the config at the same time.
+        with tempfile.NamedTemporaryFile("w", dir=CHOICE.parent, delete=False) as tmp:
+            tmp.write(OPTIONS[name] + "\n")
+        os.replace(tmp.name, CHOICE)
+        return name
+
+
+def reload_ghostty():
+    # Only signal this user's Ghostty processes with a registered reload handler.
+    try:
+        result = subprocess.run(
+            ["pkill", "--signal", "USR2", "--require-handler", "--euid", str(os.geteuid()),
+             "--exact", "ghostty"], stderr=subprocess.DEVNULL)
+        return result.returncode == 0
+    except OSError:
+        return False
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Ganti antara Kontur dan Seigaiha, atau pilih latar.")
+    parser.add_argument("motif", nargs="?", type=str.lower, choices=[*OPTIONS, "status"])
+    request = parser.parse_args().motif
+    try:
+        label = select(request).title()
+    except OSError as error:
+        raise SystemExit(f"Gagal mengatur latar ({error.strerror})") from error
+    if request == "status" or reload_ghostty():
+        print(f"Latar · {label}")
+    else:
+        print(f"{label} tersimpan. Tekan Ctrl+Shift+, untuk memuat ulang Ghostty.")
