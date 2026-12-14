@@ -1,0 +1,37 @@
+# kitty-pinfetch config
+# Change a value, then open a new kitty window (or run: pinfetch toggle twice).
+# You can also change most values with the pinfetch command, for example:
+#   pinfetch image ~/Pictures/cat.gif
+#   pinfetch preset minimal
+#   pinfetch note "Finish the thesis"
+
+# Image on the left. A GIF, PNG or JPG. Leave empty for no image.
+image = ~/.config/pinfetch/images/ayame.gif
+
+# Image size in cells, like 24x12. "auto" makes it as tall as the boxes
+# (or 12 rows when there are no boxes).
+image_size = 34x10
+
+# Where the image goes: left or right of the boxes.
+# With content = none you can also use center.
+image_position = left
+
+# What to show next to the image:
+#   preset:compact          built-in boxes (compact, minimal, full)
+#   boxes:~/.config/pinfetch/boxes.conf
+#                           your own boxes (run: pinfetch boxes)
+#   fastfetch:~/my.jsonc    your own fastfetch config
+#   cmd:cal                 the output of any command
+#   none                    nothing, only the image
+content = cmd:python3 ~/.config/pinfetch/rose.py
+
+# The note box ({note} in a boxes file, used by the compact and full presets).
+note_title = quotes of the day
+note_text = carpe diem quam minimum credula postero
+
+# Update the info every N seconds. 0 turns updates off.
+refresh = 10
+
+# Open the panel in new kitty tabs (with remote control on) or when
+# starting a Ghostty panel session (yes or no).
+auto_start = yes
