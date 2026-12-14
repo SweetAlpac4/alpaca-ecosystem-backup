@@ -47,6 +47,16 @@ Skrip memasang Pinfetch, panel musik, konfigurasi Ghostty dan tmux, lalu menamba
 
 Buka tab Ghostty baru. Klik panel kanan dan tekan `o` untuk membuka Sonora. Putar satu lagu untuk mengecek sampul, lirik, dan spektrum.
 
+## Kota malam saat terminal menganggur
+
+Setelah 60 detik tanpa mengetik di prompt Zsh yang kosong, panel kiri menampilkan kota malam dengan lampu gedung dan kereta yang melintas. Ketik seperti biasa untuk kembali ke terminal. Huruf pertama langsung masuk ke prompt. Pinfetch dan Sonora tetap terlihat.
+
+![Animasi kereta melewati teluk di bawah bulan purnama](docs/kota.gif)
+
+Ketik `kota` lalu tekan `Enter` untuk langsung melihat animasi. Panel perlu ruang minimal 44 kolom × 16 baris. Animasi tidak muncul saat Codex, editor, atau program lain berjalan maupun saat perintah masih diketik.
+
+Atur `PINFETCH_IDLE_SECONDS=120` untuk menunggu dua menit atau `PINFETCH_IDLE_SECONDS=0` untuk mematikan pemicu otomatis. Jalankan di prompt untuk tab sekarang atau tambahkan ke `~/.zshrc` untuk tab berikutnya. Perintah `kota` tetap bisa dipakai.
+
 ## Kalender GitHub di Pinfetch
 
 Setiap tab baru menampilkan info sistem. Tekan `Ctrl+b`, lepas, lalu tekan `g` kecil untuk melihat kalender kontribusi di sebelah GIF Ayame. Ulangi untuk kembali ke info sistem. Pilihan hanya berlaku di tab itu dan tinggi panel tetap 10 baris pada ukuran terminal normal.
@@ -70,6 +80,7 @@ Pinfetch hanya meminta data saat kalender tampil. Semua tab memakai cache lokal 
 | `q` | Tutup panel musik. Untuk membukanya lagi dari shell kiri, tekan `Ctrl+b`, lepas, lalu `Shift+s`. |
 | `Ctrl+b`, lalu `Shift+s` | Sembunyikan atau buka kembali panel kanan. |
 | `Ctrl+b`, lalu `g` | Berganti antara info sistem dan kalender kontribusi GitHub di panel atas. |
+| `kota` di shell kiri | Tampilkan animasi kota malam sekarang. Ketik untuk kembali. |
 | `fv` di shell kiri | Sembunyikan atau tampilkan Pinfetch di atas. |
 
 Di panel 47 × 28, progres lagu ada di samping sampul. Tampilan lirik memusatkan baris aktif di antara baris sebelumnya dan berikutnya. Jika sumber lirik menyisipkan spasi di antara huruf, panel membaca versi lain dari cache lokal Sonora untuk mencari batas kata yang cocok. Waktu lirik mengikuti versi yang diputar.
@@ -87,7 +98,7 @@ Jika Sonora menyediakan romanisasi, panel hanya menampilkan versi huruf Latin se
 
 | Di laptop | Di repo |
 |---|---|
-| `~/.config/pinfetch/` | `config/` untuk `config`, `rose.py`, `contributions.py`, `boxes.conf`, `images/`, `ghostty.tmux.conf`, dan `sonora*.py` |
+| `~/.config/pinfetch/` | `config/` untuk `config`, `rose.py`, `contributions.py`, `city.py`, `city.zsh`, `boxes.conf`, `images/`, `ghostty.tmux.conf`, dan `sonora*.py` |
 | `~/.local/bin/spotify-panel` | `bin/spotify-panel` |
 | `~/.config/ghostty/` | `ghostty/config.ghostty` dan `ghostty/auto/theme.ghostty` |
 | `~/.local/share/kitty-pinfetch/pinfetch/` | `runtime/pinfetch/` untuk kode Pinfetch beserta integrasi tmux |

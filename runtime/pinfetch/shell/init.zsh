@@ -10,3 +10,7 @@ fi
 if [[ -o interactive && -n "$KITTY_WINDOW_ID" && -n "$KITTY_LISTEN_ON" ]]; then
   ( "$pinfetch_bin" attach >/dev/null 2>&1 & )
 fi
+
+if [[ -r "$HOME/.config/pinfetch/city.zsh" ]]; then
+  source "$HOME/.config/pinfetch/city.zsh"
+fi
