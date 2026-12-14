@@ -1,5 +1,6 @@
-"""Moonlit bay for Pinfetch. Each terminal cell holds two square pixels."""
+"""Pinfetch's harbour through the day. Each terminal cell holds two pixels."""
 
+from dataclasses import dataclass
 import math
 import os
 from random import Random
@@ -11,11 +12,65 @@ import time
 INK, DEEP = 0x111329, 0x1B1B38
 PINK, LAMP = 0xFB849E, 0xFFDAA6
 FPS = 6
+DEMO_SECONDS = 36
+FIRST_TRAIN = 7*60
+PREVIEWS = {"pagi": 7*60, "siang": 12*60, "sore": 17*60+15, "malam": 21*60}
+
+
+def scene_minute(mode, elapsed):
+    if mode == "siklus":
+        return (5*60 + int(elapsed * 1440 / DEMO_SECONDS)) % 1440
+    if mode in PREVIEWS:
+        return PREVIEWS[mode]
+    now = time.localtime()
+    return 60 * now.tm_hour + now.tm_min
 
 
 def blend(a, b, amount):
     return sum(round((a >> n & 255) * (1 - amount) + (b >> n & 255) * amount) << n
                for n in (16, 8, 0))
+
+
+@dataclass(frozen=True)
+class Light:
+    sky: tuple
+    ridge: int
+    snow: int
+    clouds: int
+    water: int
+    depth: int
+    daylight: float
+
+
+NIGHT = Light((0x161831, 0x282755, 0x504283, 0x9665A1, 0xED8C9E, 0xFFB799),
+              0x835E95, 0xEFAAC8, 0xD286AD, 0x594880, 0x171A38, 0)
+DAWN = Light((0x46477F, 0x8076AD, 0xC286B4, 0xF7A6A1, 0xFFCD9A, 0xFFDFBC),
+             0xA37699, 0xFFD0AC, 0xF9A8BC, 0xAD7295, 0x3F3A66, .35)
+MORNING = Light((0x4F75AD, 0x809EC9, 0xBEBDD2, 0xFFCAAF, 0xFFE1AD, 0xFFF0C4),
+                0x9485AC, 0xFFF0CC, 0xFFE1CD, 0x93A8C7, 0x384C7D, .86)
+DAY = Light((0x34649F, 0x4F8BC5, 0x77B8DB, 0x9ED5E1, 0xD0E9E6, 0xFBE7CC),
+            0x7196BA, 0xEDF8EF, 0xE9F6F8, 0x66B3C9, 0x23406D, 1)
+SUNSET = Light((0x473978, 0x905489, 0xDF697F, 0xFF9866, 0xFFD17D, 0xFFDDAB),
+               0x96547B, 0xFFA881, 0xFF916D, 0xD46E79, 0x3D2958, .44)
+TIMELINE = (
+    (0, NIGHT), (5*60, NIGHT), (5*60+50, DAWN), (7*60, MORNING),
+    (10*60, DAY), (15*60, DAY), (17*60+15, SUNSET), (19*60, NIGHT),
+    (1440, NIGHT),
+)
+
+
+def light_at(minute):
+    for (start, a), (end, b) in zip(TIMELINE, TIMELINE[1:]):
+        if start <= minute < end:
+            if a == b:
+                return a
+            t = (minute - start) / (end - start)
+            t = t*t*(3 - 2*t)
+            return Light(tuple(blend(x, y, t) for x, y in zip(a.sky, b.sky)),
+                         blend(a.ridge, b.ridge, t), blend(a.snow, b.snow, t),
+                         blend(a.clouds, b.clouds, t), blend(a.water, b.water, t),
+                         blend(a.depth, b.depth, t), a.daylight + (b.daylight - a.daylight)*t)
+    raise ValueError("Expected a local minute of the day")
 
 
 def rect(pixels, x, y, w, h, color):
@@ -27,62 +82,81 @@ def rect(pixels, x, y, w, h, color):
 
 
 class Bay:
-    def __init__(self, width, height):
+    def __init__(self, width, height, minute=None):
         self.w, self.h = width, height
+        self.minute = scene_minute("auto", 0) if minute is None else minute
+        self.light = light_at(self.minute)
+        self.day = self.light.daylight
         self.random = Random(411)
         self.shore = round(height * .64)
         self.rail = round(height * .84)
-        self.moon = round(width * .69)
+        # The sun and moon pass behind the skyline at either end of their arcs.
+        hour = self.minute // 60
+        self.sun = 6 <= hour < 18
+        phase = (hour - 5)/13 if self.sun else ((hour - 17) % 24)/14
+        rise = math.sin(math.pi * phase)
+        self.disc_x = round(width * (.35 + .50*phase + (.04 if self.sun else .09)*rise))
+        self.disc_y = round(height * (.60 - (.44 if self.sun else .39)*rise**.72))
+        since_rise = (self.minute - 6*60) % (12*60)
+        self.glint = min(1., since_rise / 20, (12*60 - since_rise) / 20)
         self.stars, self.windows, self.ripples = [], [], []
         self.sky()
         self.skyline()
         self.water()
         self.bridge()
-        self.train = train_cars()
+        self.train = train_cars(self.day) if self.minute >= FIRST_TRAIN else None
 
     def sky(self):
         w, h, r = self.w, self.h, self.random
-        colors = [0x161831, 0x282755, 0x504283, 0x9665A1, 0xED8C9E, 0xFFB799]
+        colors = self.light.sky
         self.base = []
         for y in range(h):
             p = min(4.99, 4.55 * y / self.shore)
             shade = blend(colors[int(p)], colors[int(p) + 1], p % 1)
             self.base.append([shade] * w)
         sky = self.base
+        # Keep the random sequence identical at every hour so buildings stay put.
+        stars = max(0., 1 - 2*self.day)
         for _ in range(w * self.shore // 87):
             x, y = r.randrange(w), r.randrange(max(1, self.shore * 2 // 3))
             color = r.choice([0x8C80BA, 0xB5AFD8, 0x8577AB, 0xF0CFD7])
-            sky[y][x] = color
-            self.stars.append((x, y, color, r.randrange(28)))
+            phase = r.randrange(28)
+            if stars:
+                sky[y][x] = blend(sky[y][x], color, stars)
+                self.stars.append((x, y, sky[y][x], phase))
         for x, y in [(w // 8, h // 6), (w // 2, h // 4), (w * 9 // 10, h // 10)]:
-            rect(sky, x-1, y, 3, 1, 0x827CBA)
-            rect(sky, x, y-1, 1, 3, 0x827CBA)
-            sky[y][x] = 0xFFF0D6
+            for dx, dy in ((0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)):
+                color = 0x827CBA if dx or dy else 0xFFF0D6
+                sky[y+dy][x+dx] = blend(sky[y+dy][x+dx], color, stars)
 
-        cy = round(h * .21)
+        cx, cy = self.disc_x, self.disc_y
+        edge = 0xFFE29B if self.sun else 0xFFDCBA
+        center = 0xFFFACF if self.sun else 0xFFF2D5
+        halo = 0xFFEDAA if self.sun else 0xF7A7AD
         radius = max(2, min(round(h * .096), w // 9))
-        for y in range(min(self.shore, cy + 2 * radius + 1)):
-            for x in range(max(0, self.moon - radius*2), min(w, self.moon + radius*2+1)):
-                dx, dy = x-self.moon, y-cy
+        for y in range(max(0, cy - 2*radius), min(self.shore, cy + 2*radius + 1)):
+            for x in range(max(0, cx - radius*2), min(w, cx + radius*2+1)):
+                dx, dy = x-cx, y-cy
                 d = math.hypot(dx, dy)
                 if d <= radius + .15:
-                    sky[y][x] = 0xFFDCBA if d > radius-.6 or dy > radius*.55 else 0xFFF2D5
-                    if (dx-radius*.4)**2 + (dy+radius*.4)**2 < radius**2*.075:
-                        sky[y][x] = 0xFFE6C5
+                    tone = edge if d > radius-.6 or dy > radius*.55 else center
+                    sky[y][x] = blend(sky[y][x], tone, self.glint)
+                    if not self.sun and (dx-radius*.4)**2 + (dy+radius*.4)**2 < radius**2*.075:
+                        sky[y][x] = blend(sky[y][x], 0xFFE6C5, self.glint)
                 elif d < 2 * radius:
-                    sky[y][x] = blend(sky[y][x], 0xF7A7AD, .24 * (2 - d/radius)**2)
+                    sky[y][x] = blend(sky[y][x], halo, (.48 if self.sun else .24)*self.glint*(2-d/radius)**2)
 
         # Horizontal banks of cloud catch the last light along their lower edges.
         for px, py, length in [(-.05,.26,.21), (.39,.15,.16), (.71,.32,.34),
                                (.03,.40,.35), (.49,.43,.17), (.86,.20,.1)]:
             x, y, span = int(px*w), int(py*h), max(5, round(length*w))
-            shade = blend(sky[y][0], 0xD286AD, .27)
+            shade = blend(sky[y][0], self.light.clouds, .27 + .46*self.day)
             rect(sky, x, y, span, 1, shade)
             for _ in range(span // 3):
                 start = x + r.randrange(span*2//3)
                 thick = r.randint(1, max(1, round(h*.045)))
                 rect(sky, start, y-thick, r.randint(2, span//3+1), thick, shade)
-            rect(sky, x+span//4, y, span//2, 1, blend(shade, 0xFFC5C3, .3))
+            rect(sky, x+span//4, y, span//2, 1, blend(shade, blend(0xFFC5C3, 0xFFF8DF, self.day), .3))
             rect(sky, x-3, y+2, max(2, span//4), 1, shade)
 
     def skyline(self):
@@ -91,9 +165,9 @@ class Bay:
         for x in range(w):
             peak = abs(x - .55*w)
             height = max(0, round(.36*shore - max(0, peak - 2)*.50 + r.random()))
-            rect(city, x, shore-height, 1, height, 0x835E95)
+            rect(city, x, shore-height, 1, height, self.light.ridge)
             if height > .295*shore:
-                rect(city, x, shore-height, 1, r.choice([1, 2]), 0xEFAAC8)
+                rect(city, x, shore-height, 1, r.choice([1, 2]), self.light.snow)
         for far in (True, False):
             x = -1
             while x < w:
@@ -105,26 +179,31 @@ class Bay:
                 y = shore-height
                 shade = r.choice([0x594C83, 0x655387, 0x785A90] if far else
                                  [0x252446, 0x312C56, 0x373360, 0x403665])
+                shade = blend(shade, self.light.sky[2], (.56 if far else .34)*self.day)
                 rect(city, x, y, width, height, shade)
-                rect(city, x, y, 1, height, blend(shade, 0xD186AE, .19))
+                rim = blend(0xD186AE, self.light.sky[4], self.day)
+                rect(city, x, y, 1, height, blend(shade, rim, .19 + .16*self.day))
                 if r.random() < .65:
                     rect(city, x+1, y-1, width//2, 1, shade)
                 if height > 7 and r.random() < .36:
                     rect(city, x+1, y-3, 1, 3, shade)
-                    rect(city, x+1, y-3, 1, 1, PINK)
+                    rect(city, x+1, y-3, 1, 1, blend(PINK, shade, self.day))
                 light = r.choice([0xFFC39F, 0xBB91D2, 0x83CBE5, 0xF095A4])
                 for yy in range(y+1, shore-1, 2):
                     for xx in range(x+1, x+width, 2):
                         if 0 <= xx < w and r.random() < .43:
-                            glow = blend(shade, light, .45 if far else r.choice([.5,.8,1]))
+                            strength = .45 if far else r.choice([.5, .8, 1])
+                            glow = blend(shade, light, strength * (1 - .92*self.day))
                             city[yy][xx] = glow
                             if not far and r.random() < .20:
                                 self.windows.append((xx, yy, glow, shade, r.randrange(18)))
                 x += width + r.randrange(2)
         self.tower(round(w*.28), round(shore*.18))
-        rect(city, 0, shore-2, w, 2, DEEP)
+        quay = blend(DEEP, 0x495D88, self.day)
+        rect(city, 0, shore-2, w, 2, quay)
         for x in range(1,w,3):
-            city[shore-2][x] = r.choice([0x906398, 0xED9B9D, 0x466096, 0xFFCF97])
+            light = r.choice([0x906398, 0xED9B9D, 0x466096, 0xFFCF97])
+            city[shore-2][x] = blend(light, quay, .9*self.day)
 
     def tower(self, x, top):
         grid = self.base
@@ -143,7 +222,7 @@ class Bay:
                 rect(grid, x+half-1, y, 1, 1, 0xFF9068)
         for y, width in [(a,3),(b,7)]:
             rect(grid, x-width//2, y-1, width, 3, 0x512A50)
-            rect(grid, x-width//2, y, width, 1, LAMP)
+            rect(grid, x-width//2, y, width, 1, blend(LAMP, 0x7696BB, self.day))
         grid[top][x] = PINK
         self.beacon = x, top
 
@@ -151,15 +230,16 @@ class Bay:
         r, shore = self.random, self.shore
         for y in range(shore, self.h):
             p = (y-shore) / (self.h-shore)
-            shade = blend(0x594880, 0x171A38, p**.65)
+            shade = blend(self.light.water, self.light.depth, p**.65)
             self.base[y] = [shade] * self.w
             for x in range(self.w):
                 if r.random() < .26:
-                    glow = self.base[shore-2][x]
+                    glow = blend(self.base[shore-2][x], self.light.sky[2], self.day)
                     color = blend(shade, glow, r.uniform(.15, .54) * (1-p*.6))
                     self.ripples.append((x, y, r.choice((1,2,3)), color, r.randrange(14)))
-            x = self.moon + r.randint(-2,2)
-            color = blend(shade, 0xFFCCA8, r.uniform(.38,.83))
+            x = self.disc_x + r.randint(-2,2)
+            reflection = 0xFFF3B8 if self.sun else 0xFFCCA8
+            color = blend(shade, reflection, r.uniform(.38,.83)*self.glint)
             self.ripples.append((x, y, r.randint(2,6), color, r.randrange(14)))
 
     def bridge(self):
@@ -178,17 +258,17 @@ class Bay:
             rect(b, x, y-10, 1, 10, INK)
             rect(b, x-2, y-9, 5, 1, INK)
 
-    def frame(self, seconds):
+    def frame(self, seconds, *, demo=False):
         grid = [row[:] for row in self.base]
         for x, y, color, phase in self.stars:
             if grid[y][x] == color and (int(seconds*2)+phase) % 28 < 3:
-                grid[y][x] = blend(color, 0xFFEED6, .6)
+                grid[y][x] = blend(color, 0xFFEED6, .6*(1 - 2*self.day))
         for x, y, light, shade, phase in self.windows:
             if grid[y][x] == light and (int(seconds)+phase) % 18 < 4:
                 grid[y][x] = shade
         if int(seconds*2) % 4 == 0:
             x, y = self.beacon
-            grid[y][x] = 0xFFE9D9
+            grid[y][x] = blend(0xFFE9D9, PINK, self.day)
         for x, y, length, color, phase in self.ripples:
             if self.rail <= y < self.rail+4:
                 continue
@@ -198,14 +278,21 @@ class Bay:
                 for xx in range(max(0,start), min(self.w,start+length)):
                     if grid[y][xx] not in (INK, 0x302645):
                         grid[y][xx] = color
-        # One pixel per frame. Start with the first carriage already in view.
+        # No service between midnight and 07:00, including the headlight beam.
+        if self.train is None:
+            return grid
         length = len(self.train[0])
-        front = (int(seconds*FPS) + self.w//4) % (self.w + length + 46)
+        if demo:
+            # Fit one whole crossing in the compressed timetable.
+            progress = (self.minute - FIRST_TRAIN) / (1440 - FIRST_TRAIN)
+            front = round(progress * (self.w + length + 5))
+        else:
+            front = (int(seconds*FPS) + self.w//4) % (self.w + length + 46)
         left = front - length
         for dx in range(6):
             if front + dx < self.w:
                 line = grid[self.rail-3]
-                line[front+dx] = blend(line[front+dx], LAMP, (6-dx)*.085)
+                line[front+dx] = blend(line[front+dx], LAMP, (6-dx)*.085*(1-self.day))
         for dy, row in enumerate(self.train):
             for x in range(max(0,left), min(front,self.w)):
                 pixel = row[x-left]
@@ -214,9 +301,10 @@ class Bay:
         return grid
 
 
-def train_cars():
+def train_cars(daylight=0):
     colors = {'.': 0, 'o': INK, 'r': 0xE65F80, 's': 0x9496BC, 'w': 0xDDD5D4,
-              'd': 0x292941, 'l': 0xFFC57A, 'a': 0xFFEDC0, 'h': 0xFFFFE5}
+              'd': 0x292941, 'l': blend(0xFFC57A, 0x6082A3, daylight),
+              'a': blend(0xFFEDC0, 0x8FB4CC, daylight), 'h': blend(0xFFFFE5, 0xA3BACE, daylight)}
     car = (
         '...ssss.....sss....',
         '.wwwwwwwwwwwwwwwww.',
@@ -261,7 +349,7 @@ def paint(grid, previous):
     sys.stdout.flush()
 
 
-def run():
+def run(mode="auto"):
     # ZLE already owns the terminal in noncanonical mode. Watch for input
     # without reading it so the original key (including paste) reaches Zsh.
     if not os.isatty(0) or not os.isatty(1) or select.select([0], [], [], 0)[0]:
@@ -269,7 +357,7 @@ def run():
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGTSTP):
         signal.signal(sig, signal.default_int_handler)
     started = time.monotonic()
-    previous = size = None
+    previous = size = scene = None
     try:
         while True:
             now = time.monotonic()
@@ -280,9 +368,13 @@ def run():
                 if size is None:
                     sys.stdout.write("\033[?1049h\033[?25l\033[0m")
                 size = new_size
-                scene = Bay(size.columns, size.lines*2)
+                scene = None
                 previous = None
-            grid = scene.frame(now - started)
+            elapsed = now - started
+            minute = scene_minute(mode, elapsed)
+            if scene is None or minute != scene.minute:
+                scene = Bay(size.columns, size.lines*2, minute)
+            grid = scene.frame(elapsed, demo=mode == "siklus")
             paint(grid, previous)
             previous = grid
             if select.select([0], [], [], max(0, now + 1/FPS - time.monotonic()))[0]:
@@ -295,6 +387,6 @@ def run():
 
 if __name__ == "__main__":
     try:
-        run()
+        run(sys.argv[1] if len(sys.argv) > 1 else "auto")
     except (KeyboardInterrupt, OSError):
         pass

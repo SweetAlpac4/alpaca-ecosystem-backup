@@ -15,9 +15,10 @@ _pinfetch_idle_arm() {
   emulate -L zsh
   _pinfetch_idle_cancel
   local delay=${PINFETCH_IDLE_SECONDS:-60}
-  if (( ${_pinfetch_city_preview:-0} )); then
+  if [[ -n ${_pinfetch_city_preview:-} ]]; then
+    local preview=$_pinfetch_city_preview
     unset _pinfetch_city_preview
-    _pinfetch_idle_show
+    _pinfetch_idle_show "$preview"
     return 0
   fi
   if [[ $delay == <1-> && $CONTEXT == start && -z $PREBUFFER$BUFFER ]]; then
@@ -30,14 +31,26 @@ _pinfetch_idle_show() {
   emulate -L zsh
   [[ $CONTEXT == start && -z $PREBUFFER$BUFFER && -r $HOME/.config/pinfetch/city.py ]] || return 0
   (( PENDING || KEYS_QUEUED_COUNT )) && return 0
-  /usr/bin/python3 "$HOME/.config/pinfetch/city.py" </dev/tty >/dev/tty 2>/dev/null
+  /usr/bin/python3 "$HOME/.config/pinfetch/city.py" "${1:-auto}" </dev/tty >/dev/tty 2>/dev/null
   # A signal can close the scene without sending a key back to ZLE.
   _pinfetch_idle_arm
   return 0
 }
 
-if ! (( $+functions[kota] || $+commands[kota] || $+aliases[kota] )); then
-  function kota { typeset -g _pinfetch_city_preview=1; }
+# Allow reloading Pinfetch's old shortcut without replacing a user's own kota.
+if [[ ${functions[kota]-} == *'_pinfetch_city_preview'* ]] ||
+   ! (( $+functions[kota] || $+commands[kota] || $+aliases[kota] )); then
+  function kota {
+    if (( $# <= 1 )); then
+      case ${1:-auto} in
+        auto|pagi|siang|sore|malam|siklus)
+          typeset -g _pinfetch_city_preview=${1:-auto}
+          return 0 ;;
+      esac
+    fi
+    print -u2 'Gunakan kota [pagi|siang|sore|malam|siklus]'
+    return 1
+  }
 fi
 
 zle -N _pinfetch_idle_show

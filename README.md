@@ -53,13 +53,21 @@ Tekan `Ctrl+b`, lepas, lalu tekan `v` kecil di panel mana pun untuk berganti ant
 
 Dari prompt Zsh, jalankan `latar` untuk berganti motif atau pilih langsung dengan `latar seigaiha`, `latar kontur`, atau `latar polos`. Perintah `latar status` menunjukkan pilihan tersimpan. Jika Ghostty belum memuat ulang secara otomatis, tekan `Ctrl+Shift+,`.
 
-## Kota malam saat terminal menganggur
+## Siklus kota saat terminal menganggur
 
-Setelah 60 detik tanpa mengetik di prompt Zsh yang kosong, panel kiri menampilkan kota malam dengan lampu gedung dan kereta yang melintas. Ketik seperti biasa untuk kembali ke terminal. Huruf pertama langsung masuk ke prompt. Pinfetch dan Sonora tetap terlihat.
+Setelah 60 detik tanpa mengetik di prompt Zsh yang kosong, panel kiri menampilkan kota yang mengikuti jam lokal laptop. Ketik seperti biasa untuk kembali ke terminal. Huruf pertama langsung masuk ke prompt. Pinfetch dan Sonora tetap terlihat.
 
-![Animasi kereta melewati teluk di bawah bulan purnama](docs/kota.gif)
+![Satu hari di teluk dalam 36 detik, dari fajar hingga malam](docs/kota.gif)
 
-Ketik `kota` lalu tekan `Enter` untuk langsung melihat animasi. Panel perlu ruang minimal 44 kolom × 16 baris. Animasi tidak muncul saat Codex, editor, atau program lain berjalan maupun saat perintah masih diketik.
+Posisi matahari atau bulan dan pantulannya bergeser setiap pergantian jam. Warna langit dan air berubah bertahap setiap menit. Saat senja, langit meredup dan lampu kota makin terang. Siklus ini mengikuti jadwal harian tetap, termasuk saat animasi sedang berjalan. Kereta beroperasi pukul **07.00–23.59**. Dari tengah malam sampai 06.59 relnya kosong.
+
+| Perintah | Tampilan |
+|---|---|
+| `kota` | Lihat suasana sesuai jam sekarang. |
+| `kota siklus` | Lihat satu hari penuh dalam 36 detik, mulai pukul 05.00. |
+| `kota pagi`, `kota siang`, `kota sore`, `kota malam` | Lihat suasana pukul 07.00, 12.00, 17.15, atau 21.00. |
+
+Pilihan pratinjau hanya berlaku sekali. Saat idle berikutnya, kota kembali mengikuti jam laptop. Panel perlu ruang minimal 44 kolom × 16 baris. Animasi tidak muncul saat Codex, editor, atau program lain berjalan maupun saat perintah masih diketik.
 
 Atur `PINFETCH_IDLE_SECONDS=120` untuk menunggu dua menit atau `PINFETCH_IDLE_SECONDS=0` untuk mematikan pemicu otomatis. Jalankan di prompt untuk tab sekarang atau tambahkan ke `~/.zshrc` untuk tab berikutnya. Perintah `kota` tetap bisa dipakai.
 
@@ -87,7 +95,7 @@ Pinfetch hanya meminta data saat kalender tampil. Semua tab memakai cache lokal 
 | `Ctrl+b`, lalu `Shift+s` | Sembunyikan atau buka kembali panel kanan. |
 | `Ctrl+b`, lalu `g` | Berganti antara info sistem dan kalender kontribusi GitHub di panel atas. |
 | `Ctrl+b`, lalu `v` | Berganti antara latar Kontur dan Seigaiha. |
-| `kota` di shell kiri | Tampilkan animasi kota malam sekarang. Ketik untuk kembali. |
+| `kota` di shell kiri | Tampilkan kota sesuai jam lokal. Coba `kota siklus` untuk melihat perubahan sehari penuh. |
 | `fv` di shell kiri | Sembunyikan atau tampilkan Pinfetch di atas. |
 
 Di panel 47 × 28, progres lagu ada di samping sampul. Tampilan lirik memusatkan baris aktif di antara baris sebelumnya dan berikutnya. Jika sumber lirik menyisipkan spasi di antara huruf, panel membaca versi lain dari cache lokal Sonora untuk mencari batas kata yang cocok. Waktu lirik mengikuti versi yang diputar.
