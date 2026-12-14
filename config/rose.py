@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path.home() / ".local/share/kitty-pinfetch"))
-from pinfetch import config, layout
+from pinfetch import config, ghostty, layout
 
 theme_file = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ghostty/auto/theme.ghostty"
 try:
@@ -166,6 +166,11 @@ def metrics_rows(metrics, width, compact=False):
 
 def render(width, note):
     now = datetime.now().astimezone()
+    if ghostty.in_session() and ghostty._tmux(
+            "show-options", "-wqv", "-t", ghostty.pane(), "@pinfetch_github") == "1":
+        from contributions import calendar_rows
+        yield from calendar_rows(width, theme, now, ROSE, SOFT, BOLD, RESET)
+        return
     data = read_system()
     heading, details = system_rows(data)
     metrics = resources(data)

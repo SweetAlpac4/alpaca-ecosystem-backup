@@ -47,6 +47,14 @@ Skrip memasang Pinfetch, panel musik, konfigurasi Ghostty dan tmux, lalu menamba
 
 Buka tab Ghostty baru. Klik panel kanan dan tekan `o` untuk membuka Sonora. Putar satu lagu untuk mengecek sampul, lirik, dan spektrum.
 
+## Kalender GitHub di Pinfetch
+
+Setiap tab baru menampilkan info sistem. Tekan `Ctrl+b`, lepas, lalu tekan `g` kecil untuk melihat kalender kontribusi di sebelah GIF Ayame. Ulangi untuk kembali ke info sistem. Pilihan hanya berlaku di tab itu dan tinggi panel tetap 10 baris pada ukuran terminal normal.
+
+Untuk memakai kalender, pasang GitHub CLI (`gh`) dan jalankan `gh auth login` untuk GitHub.com. Kalender mengikuti akun yang aktif di `gh`. Satu kolom mewakili satu minggu. Di terminal lebar, grafik mencakup 12 bulan. Saat ruang menyempit, Pinfetch menampilkan minggu terbaru dan menghitung total untuk rentang yang terlihat.
+
+Pinfetch hanya meminta data saat kalender tampil. Semua tab memakai cache lokal `~/.cache/pinfetch/github.json` selama satu jam. Jika koneksi gagal, kalender memakai data terakhir dan mencoba lagi setelah lima menit.
+
 ## Kontrol
 
 | Tombol | Fungsi |
@@ -61,6 +69,7 @@ Buka tab Ghostty baru. Klik panel kanan dan tekan `o` untuk membuka Sonora. Puta
 | `o` | Buka Sonora. |
 | `q` | Tutup panel musik. Untuk membukanya lagi dari shell kiri, tekan `Ctrl+b`, lepas, lalu `Shift+s`. |
 | `Ctrl+b`, lalu `Shift+s` | Sembunyikan atau buka kembali panel kanan. |
+| `Ctrl+b`, lalu `g` | Berganti antara info sistem dan kalender kontribusi GitHub di panel atas. |
 | `fv` di shell kiri | Sembunyikan atau tampilkan Pinfetch di atas. |
 
 Di panel 47 × 28, progres lagu ada di samping sampul. Tampilan lirik memusatkan baris aktif di antara baris sebelumnya dan berikutnya. Jika sumber lirik menyisipkan spasi di antara huruf, panel membaca versi lain dari cache lokal Sonora untuk mencari batas kata yang cocok. Waktu lirik mengikuti versi yang diputar.
@@ -76,7 +85,7 @@ Di panel 47 × 28, progres lagu ada di samping sampul. Tampilan lirik memusatkan
 
 | Di laptop | Di repo |
 |---|---|
-| `~/.config/pinfetch/` | `config/` untuk `config`, `rose.py`, `boxes.conf`, `images/`, `ghostty.tmux.conf`, dan `sonora*.py` |
+| `~/.config/pinfetch/` | `config/` untuk `config`, `rose.py`, `contributions.py`, `boxes.conf`, `images/`, `ghostty.tmux.conf`, dan `sonora*.py` |
 | `~/.local/bin/spotify-panel` | `bin/spotify-panel` |
 | `~/.config/ghostty/` | `ghostty/config.ghostty` dan `ghostty/auto/theme.ghostty` |
 | `~/.local/share/kitty-pinfetch/pinfetch/` | `runtime/pinfetch/` untuk kode Pinfetch beserta integrasi tmux |

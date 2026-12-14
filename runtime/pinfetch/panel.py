@@ -104,6 +104,7 @@ class Panel:
     def __init__(self):
         self.cfg = config.load()
         self.redraw_all = True
+        self.refresh_requested = False
         self.last_plan = None
         self.last_image_mtime = None
         self.stop = False
@@ -200,7 +201,10 @@ class Panel:
     # --- main loop -----------------------------------------------------------
 
     def run(self):
-        signal.signal(signal.SIGWINCH, lambda *_: setattr(self, "redraw_all", True))
+        # In Ghostty a same-size WINCH also requests a text-only refresh.
+        # Keep it pending if the signal arrives while the previous draw runs.
+        flag = "refresh_requested" if self.in_ghostty else "redraw_all"
+        signal.signal(signal.SIGWINCH, lambda *_: setattr(self, flag, True))
         signal.signal(signal.SIGTERM, lambda *_: setattr(self, "stop", True))
         signal.signal(signal.SIGHUP, lambda *_: setattr(self, "stop", True))
 
@@ -221,7 +225,8 @@ class Panel:
                 refresh = config.as_int(cfg, "refresh", 60)
                 if self.in_ghostty and os.get_terminal_size() != self.last_size:
                     self.redraw_all = True
-                if self.redraw_all or changed or (refresh > 0 and now - last_draw >= refresh):
+                if self.redraw_all or self.refresh_requested or changed or (refresh > 0 and now - last_draw >= refresh):
+                    self.refresh_requested = False
                     self.draw()
                     last_draw = now
                 if now - last_check >= 3:
