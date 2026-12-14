@@ -1,6 +1,6 @@
 # Backup Pinfetch pribadi
 
-Konfigurasi Pinfetch untuk Ghostty dengan palet Rosé Pine Moon, GIF Ayame, jam piksel, indikator RAM/disk/baterai, dan kutipan. Folder `config/` berisi pengaturan, desain `rose.py`, layout cadangan `boxes.conf`, dan semua GIF yang tersimpan di Pinfetch.
+Konfigurasi Pinfetch untuk Ghostty dengan GIF Ayame, jam bergradasi pink ke ungu, indikator RAM ungu, disk tembaga, dan baterai teal. Folder `config/` berisi pengaturan Pinfetch, desain `rose.py`, layout cadangan `boxes.conf`, dan GIF. Folder `ghostty/` berisi pengaturan Rosé Pine Moon permanen dan kontras teks.
 
 ## Setup di laptop baru
 
@@ -31,7 +31,16 @@ Konfigurasi Pinfetch untuk Ghostty dengan palet Rosé Pine Moon, GIF Ayame, jam 
    cp -a config/. "$HOME/.config/pinfetch/"
    ```
 
-5. Atur `theme = Rose Pine Moon` di konfigurasi Ghostty supaya warnanya sesuai. Buka tab Ghostty baru, lalu periksa dan jalankan panel.
+5. Pulihkan pengaturan Ghostty.
+
+   ```sh
+   mkdir -p "$HOME/.config/ghostty"
+   cp -ai ghostty/. "$HOME/.config/ghostty/"
+   ```
+
+   Jika sudah punya konfigurasi sendiri, gabungkan opsi dari `ghostty/config.ghostty` ke file yang ada. Jika timer versi sebelumnya masih aktif, matikan dengan `systemctl --user disable --now ghostty-theme.timer` agar Rosé Pine Moon dipakai sepanjang hari.
+
+6. Buka tab Ghostty baru, lalu periksa dan jalankan panel.
 
    ```sh
    ~/.local/bin/pinfetch doctor
@@ -54,4 +63,4 @@ fi
 
 ## Simpan perubahan berikutnya
 
-Salin `config`, `rose.py`, `boxes.conf`, dan `images/` yang berubah dari `~/.config/pinfetch` ke folder `config/` repo. Gunakan `~/.config/pinfetch/images/...` untuk nilai `image` supaya path-nya bisa dipakai di laptop lain. Lalu commit dan push.
+Salin `config`, `rose.py`, `boxes.conf`, dan `images/` yang berubah dari `~/.config/pinfetch` ke folder `config/` repo. Gunakan `~/.config/pinfetch/images/...` untuk nilai `image` supaya path-nya bisa dipakai di laptop lain. Jika tema berubah, salin juga `config.ghostty` dan `auto/theme.ghostty` dari `~/.config/ghostty` ke folder `ghostty/` repo. Lalu commit dan push.

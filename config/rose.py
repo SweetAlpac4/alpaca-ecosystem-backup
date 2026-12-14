@@ -1,4 +1,4 @@
-"""Rosé Pine Moon panel for Pinfetch's command layout."""
+"""Rosé Pine panel for Pinfetch's command layout."""
 
 import getpass
 import json
@@ -11,10 +11,39 @@ from pathlib import Path
 sys.path.insert(0, str(Path.home() / ".local/share/kitty-pinfetch"))
 from pinfetch import config, layout
 
-ROSE = "\033[38;2;244;155;177m"
+theme_file = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ghostty/auto/theme.ghostty"
+try:
+    theme = theme_file.read_text(encoding="utf-8").strip()
+except OSError:
+    theme = ""
+
+if theme == "theme = Rose Pine Mist":
+    ROSE = "\033[31m"
+    SOFT = "\033[90m"
+    RULE = "\033[38;2;94;89;116m"
+    SYSTEM_ICON = "\033[34m"
+    METRIC_COLORS = {"Memory": SYSTEM_ICON, "Disk": "\033[33m", "Battery": "\033[36m"}
+    CLOCK_SHADES = (ROSE, "\033[95m", "\033[35m", SYSTEM_ICON)
+elif theme == "theme = Rose Pine Dawn":
+    ROSE = "\033[38;2;162;65;96m"
+    SOFT = "\033[38;2;113;104;134m"
+    RULE = "\033[38;2;196;182;191m"
+    SYSTEM_ICON = ROSE
+    METRIC_COLORS = {}
+    CLOCK_SHADES = (ROSE,) * 4
+else:
+    ROSE = "\033[38;2;244;155;177m"
+    SOFT = "\033[38;2;175;169;198m"
+    RULE = "\033[38;2;117;111;144m"
+    SYSTEM_ICON = "\033[38;2;181;154;245m"
+    METRIC_COLORS = {
+        "Memory": SYSTEM_ICON,
+        "Disk": "\033[38;2;238;170;129m",
+        "Battery": "\033[38;2;120;209;194m",
+    }
+    CLOCK_SHADES = (ROSE, "\033[38;2;230;151;202m", "\033[38;2;209;151;228m", SYSTEM_ICON)
+
 TEXT = "\033[39m"
-SOFT = "\033[38;2;175;169;198m"
-RULE = "\033[38;2;82;76;105m"
 RESET = "\033[0m"
 BOLD = "\033[1m"
 ITALIC = "\033[3m"
@@ -67,7 +96,7 @@ def system_rows(data):
         ("", "Shell", " · ".join(filter(None, (shell, terminal)))),
         ("󰥔", "Uptime", uptime if "Uptime" in data else "n/a"),
     ]
-    return heading, [f"{ROSE}{icon}  {SOFT}{label:8}{TEXT}{value}" for icon, label, value in details]
+    return heading, [f"{SYSTEM_ICON}{icon}  {SOFT}{label:8}{TEXT}{value}" for icon, label, value in details]
 
 
 def resources(data):
@@ -90,14 +119,15 @@ def resources(data):
     yield "󰁹", "Battery", power, round(capacity) if capacity is not None else None
 
 
-def meter(percent, size):
+def meter(percent, size, color):
     full = round(size * (percent or 0) / 100)
-    return ROSE + "━" * full + RULE + "━" * (size - full) + RESET
+    track = "─" if METRIC_COLORS else "━"
+    return color + "━" * full + RULE + track * (size - full) + RESET
 
 
 def clock_rows(now):
-    for row in range(4):
-        yield ROSE + " ".join(DIGITS[ch][row] for ch in now.strftime("%H:%M")) + RESET
+    for row, shade in enumerate(CLOCK_SHADES):
+        yield shade + " ".join(DIGITS[ch][row] for ch in now.strftime("%H:%M")) + RESET
     yield ""
     yield SOFT + now.strftime("%A, %d %b %Y").center(25) + RESET
 
@@ -120,15 +150,18 @@ def pad(text, width):
 
 def metrics_rows(metrics, width, compact=False):
     for icon, label, value, percent in metrics:
+        color = METRIC_COLORS.get(label, ROSE)
         number = f"{percent:3}%" if percent is not None else " n/a"
-        key = f"{ROSE}{icon}  {SOFT if compact else TEXT}{label:8}"
+        number_color = METRIC_COLORS.get(label, TEXT)
+        label_color = SOFT if compact and not METRIC_COLORS else number_color
+        key = f"{color}{icon}  {label_color}{label:8}"
         if compact:
-            bar = meter(percent, width - 33)
-            yield f"{key}{bar} {TEXT}{number}  {SOFT}{layout.cut(value, 15):>15}"
+            bar = meter(percent, width - 33, color)
+            yield f"{key}{bar} {number_color}{number}  {SOFT}{layout.cut(value, 15):>15}"
         else:
             field = width - 17
-            yield f"{key}{SOFT}{layout.cut(value, field):>{field}}  {TEXT}{BOLD}{number}{RESET}"
-            yield meter(percent, width)
+            yield f"{key}{SOFT}{layout.cut(value, field):>{field}}  {number_color}{BOLD}{number}{RESET}"
+            yield meter(percent, width, color)
 
 
 def render(width, note):
