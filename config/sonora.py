@@ -109,7 +109,10 @@ def lyrics(track_url):
     data = cli("lyrics")
     rows = data.get("lines", [])
     for row in rows:
-        row["text"] = " ".join((row.get("text") or "").split())
+        # Sonora attaches the reading to the original timed line.
+        reading = row.get("romanized")
+        text = reading.strip() if isinstance(reading, str) else ""
+        row["text"] = " ".join((text or row.get("text") or "").split())
     spaced = [row for row in rows if _letter_spaced(row["text"])]
     track = re.search(r"(?:spotify:track:|/track/)([A-Za-z0-9]{22})(?:[/?#]|$)", track_url)
     if spaced and track:
