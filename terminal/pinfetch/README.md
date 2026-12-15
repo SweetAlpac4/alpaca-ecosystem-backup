@@ -20,6 +20,12 @@ Setup terminal harianku di Linux dengan tema Rosé Pine Moon. Pinfetch menampilk
 └─────────────────────────────────────────┴─────────────────┘
 ```
 
+## Kucing panel atas
+
+Kucing putih belang tiga sesekali berjalan di atas info dan rebahan di ujung kanan. Klik kiri si belang supaya dia melompat kecil lalu berjalan santai ke tepi. Fokus ketikan tetap di panel yang sama. Kalau tempat tidurnya terisi tanggal atau kalender kontribusi, dia istirahat di luar layar.
+
+Untuk menyembunyikannya, ubah `cat = yes` menjadi `cat = no` di `~/.config/pinfetch/config`. Panel Ghostty membaca perubahan ini secara otomatis.
+
 ## Kalender GitHub di Pinfetch
 
 Setiap tab baru menampilkan info sistem. Tekan `Ctrl+b`, lepas, lalu tekan `g` kecil untuk melihat kalender kontribusi di sebelah GIF Ayame. Ulangi untuk kembali ke info sistem. Pilihan hanya berlaku di tab itu dan tinggi panel tetap 10 baris pada ukuran terminal normal.

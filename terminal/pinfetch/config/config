@@ -32,6 +32,9 @@ note_text = carpe diem quam minimum credula postero
 # Update the info every N seconds. 0 turns updates off.
 refresh = 10
 
+# A calico walks over the Ghostty header. Click it to clear the view.
+cat = yes
+
 # Open the panel in new kitty tabs (with remote control on) or when
 # starting a Ghostty panel session (yes or no).
 auto_start = yes

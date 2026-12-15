@@ -14,7 +14,7 @@ import time
 from contextlib import nullcontext
 from pathlib import Path
 
-from pinfetch import config, ghostty, image, kitty, layout, paths
+from pinfetch import calico, config, ghostty, image, kitty, layout, paths
 
 LEFT = 2      # empty columns before the image
 GAP = 3       # empty columns between the image and the content
@@ -89,7 +89,7 @@ def _log(message):
             f.write(time.strftime("%H:%M:%S ") + message + "\n")
 
 
-def _draw_text(lines, x, end=None):
+def _text_rows(lines, x, end=None):
     out = []
     for i, line in enumerate(lines):
         clear = "\x1b[K"
@@ -97,7 +97,7 @@ def _draw_text(lines, x, end=None):
             remaining = end - x - layout.width(line)
             clear = f"\x1b[{remaining}X" if remaining > 0 else ""
         out.append(f"\x1b[{i + 1};{x + 1}H{line}{layout.RESET}{clear}")
-    _write("".join(out))
+    return out
 
 
 class Panel:
@@ -113,6 +113,8 @@ class Panel:
         self.image_id = None
         self.image_visible = False
         self.last_size = None
+        self.cat = None
+        self.shown = None
 
     # --- window size -------------------------------------------------------
 
@@ -185,9 +187,24 @@ class Panel:
             _write("\x1b[2J")
         if self.in_ghostty:
             lines = lines[:size.lines]
+            lines += [""] * (size.lines - len(lines))
         # tmux images use cells as placeholders. Preserve them to the right of the boxes.
         text_end = img_x if self.in_ghostty and img and x < img_x else None
-        _draw_text(lines, x, end=text_end)
+        right = (text_end or size.columns) - 1
+        if (self.in_ghostty and self.image_id and config.is_yes(self.cfg.get("cat"))
+                and any(lines) and right - x >= 2 * calico.WIDTH and size.lines >= calico.HEIGHT):
+            if not self.cat:
+                self.cat = calico.Calico()
+                _write(self.cat.upload + "\x1b[?1000h\x1b[?1006h")
+            plain = [layout.ANSI.sub("", line) for line in lines]
+            self.cat.fit(x, right, plain, time.monotonic())
+        elif self.cat:
+            self.remove_cat()
+
+        # Cache the original ANSI rows, including the empty row below the quote.
+        # Movement must never rerun fastfetch or overwrite the GIF placeholders.
+        self.text = _text_rows(lines, x, end=text_end)
+        self.animate(time.monotonic(), full=True)
         if self.redraw_all and img:
             path, cols, rows = img
             self.image_visible = image.place(path, cols, rows, img_x, 0, image_id=self.image_id)
@@ -197,6 +214,25 @@ class Panel:
         _log(f"draw: window {size.lines}x{size.columns}, panel height {height}, "
              f"image {f'{img[1]}x{img[2]} at column {img_x}' if img else 'no'}, "
              f"content starts at column {x}")
+
+    def animate(self, now, full=False):
+        frame = self.cat.frame(now) if self.cat else None
+        if not full and self.shown == frame:
+            return
+        rows = self.text
+        if not full and self.shown:
+            y = self.shown[1]
+            rows = rows[y:y + calico.HEIGHT]
+        overlay = self.cat.paint(*frame) if frame else ""
+        _write("".join(rows) + overlay)
+        self.shown = frame
+
+    def remove_cat(self):
+        _write("\x1b[?1006l\x1b[?1000l")
+        for image_id in self.cat.image_ids:
+            image.clear(image_id)
+        self.cat = None
+        self.shown = None
 
     # --- main loop -----------------------------------------------------------
 
@@ -217,30 +253,46 @@ class Panel:
                 self.write_pid_files(kitty.ls())
             last_draw = 0.0
             last_check = time.monotonic()
+            next_config = 0.0
             while not self.stop:
                 now = time.monotonic()
-                cfg = config.load()
-                changed = cfg != self.cfg
-                self.cfg = cfg
-                refresh = config.as_int(cfg, "refresh", 60)
+                if now >= next_config:
+                    cfg = config.load()
+                    if cfg != self.cfg:
+                        self.cfg = cfg
+                        self.refresh_requested = True
+                    next_config = now + 0.25
+                refresh = config.as_int(self.cfg, "refresh", 60)
                 if self.in_ghostty and os.get_terminal_size() != self.last_size:
                     self.redraw_all = True
-                if self.redraw_all or self.refresh_requested or changed or (refresh > 0 and now - last_draw >= refresh):
+                if self.redraw_all or self.refresh_requested or (refresh > 0 and now - last_draw >= refresh):
                     self.refresh_requested = False
                     self.draw()
                     last_draw = now
+                elif self.cat:
+                    self.animate(now)
                 if now - last_check >= 3:
                     last_check = now
                     if self._alone():
                         break
-                time.sleep(0.25)
+                if self.cat:
+                    delay = self.cat.delay(time.monotonic())
+                    if select.select([sys.stdin], [], [], delay)[0]:
+                        data = os.read(sys.stdin.fileno(), 1024)
+                        if not data:
+                            break
+                        self.cat.mouse(data, self.shown, time.monotonic())
+                else:
+                    time.sleep(0.25)
         finally:
             self.remove_pid_files()
-            if self.in_ghostty and self.image_visible:
-                try:
+            try:
+                if self.cat:
+                    self.remove_cat()
+                if self.in_ghostty and self.image_visible:
                     image.clear(self.image_id)
-                except OSError:
-                    pass  # The pane may already have been closed.
+            except OSError:
+                pass  # The pane may already have been closed.
             _restore_terminal(old)
 
     def _alone(self):
