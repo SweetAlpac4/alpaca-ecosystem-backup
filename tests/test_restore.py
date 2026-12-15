@@ -83,3 +83,24 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual((self.home / ".config/ghostty/auto/latar.ghostty").read_bytes(),
                          (ROOT / "ghostty/auto/latar.ghostty").read_bytes())
         self.assertFalse((self.home / ".local/share/jelajah").exists())
+
+    def test_shortcut_guide(self):
+        result = self.install("--only", "terminal")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        config = self.home / ".config/pinfetch"
+        self.assertIn("pintasan.tmux.conf", (config / "ghostty.tmux.conf").read_text())
+        keys = (config / "pintasan.tmux.conf").read_text()
+        for binding in ("-n F1 display-popup", "h display-popup", "F1 send-keys F1"):
+            self.assertIn(binding, keys)
+
+        def lookup(*words):
+            return subprocess.check_output([self.bin / "pintasan", "--list", *words],
+                                           env=self.env, text=True)
+        rows = lookup().splitlines()
+        self.assertEqual({line.split()[0] for line in rows},
+                         {"Panel", "Kota", "Sonora", "Nonton", "Web", "Firefox",
+                          "WhatsApp", "tmux", "Ghostty"})
+        self.assertIn("Ctrl+B → e", lookup("EMOJI", "whatsapp"))
+        self.assertIn("subtitle", lookup("nonton", "subtitle"))
+        self.assertIn("QR", lookup("qr"))
+        self.assertEqual(lookup("tidak-ada-tombol-ini"), "")

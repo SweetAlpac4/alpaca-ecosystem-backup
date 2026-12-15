@@ -1,0 +1,147 @@
+Panel	F1	Buka atau tutup daftar pintasan ini
+Panel	Ctrl+B → h	Buka daftar tanpa tombol fungsi
+Panel	Ctrl+B → F1	Kirim F1 asli ke aplikasi yang sedang aktif
+Panel	pintasan emoji	Cari pintasan dari prompt dengan kata kunci
+Panel	fv	Tampilkan atau sembunyikan Pinfetch di atas
+Panel	Ctrl+B → g	Ganti info sistem dengan kalender GitHub
+Panel	Ctrl+B → Shift+S	Buka atau tutup panel Sonora di kanan
+Panel	Ctrl+B → v	Ganti motif latar Ghostty
+Panel	Ctrl+B → z	Perbesar panel aktif atau kembalikan ukurannya
+Panel	latar	Beralih antara Kontur dan Seigaiha
+Panel	latar kontur	Pilih motif garis kontur
+Panel	latar seigaiha	Pilih motif ombak Jepang
+Panel	latar polos	Matikan motif latar
+Panel	latar status	Lihat motif yang sedang dipakai
+Panel	pinfetch image FILE	Ganti GIF atau gambar panel atas
+Panel	pinfetch preview	Pratinjau Pinfetch di sini
+Panel	pinfetch doctor	Periksa instalasi Pinfetch
+Panel	pinfetch --help	Lihat semua perintah Pinfetch
+Sonora	o	Buka aplikasi Sonora
+Sonora	Spasi	Putar atau jeda musik
+Sonora	← / →	Lagu sebelumnya atau berikutnya
+Sonora	b / n	Lagu sebelumnya atau berikutnya
+Sonora	l / v	Tampilkan lirik atau spektrum audio
+Sonora	Tab	Ganti lirik dan spektrum di pemutar
+Sonora	/ atau s	Buka antrean dan cari lagu
+Sonora	p	Buka playlist tersimpan
+Sonora	/	Cari di dalam playlist
+Sonora	Tab	Ganti daftar lagu dan playlist saat mencari
+Sonora	Ctrl+U	Kosongkan kolom pencarian
+Sonora	↑ / ↓	Pilih hasil atau gulir lirik tanpa penanda waktu
+Sonora	Enter	Cari, lalu tekan lagi untuk memutar pilihan
+Sonora	Esc	Kembali ke pemutar
+Sonora	q	Tutup panel dari pemutar
+Kota	kota	Mulai animasi idle sesuai jam dan cuaca
+Kota	kota demo	Lihat semua efek dalam 36 detik
+Kota	kota siklus	Lihat siklus 24 jam dalam 36 detik
+Kota	kota pagi	Tampilkan suasana pukul 07.00
+Kota	kota siang	Tampilkan suasana pukul 12.00
+Kota	kota sore	Tampilkan suasana pukul 17.15
+Kota	kota malam	Tampilkan suasana pukul 21.00
+Kota	kota cuaca	Cek lokasi dan pembaruan cuaca terakhir
+Kota	kota hujan	Lihat hujan dan pantulan di jembatan
+Kota	kota badai	Lihat badai dan kilat di langit malam
+Kota	kota kapal	Lihat perahu saat fajar
+Kota	kota bulan	Lihat fase bulan dalam 12 detik
+Kota	kota kembang-api	Lihat pertunjukan kembang api
+Kota	Ctrl+C	Hentikan animasi dan kembali ke prompt kosong
+Nonton	nonton	Cari judul video di Downloads dan Videos
+Nonton	nonton FILE	Putar satu video langsung dengan mpv
+Nonton	nonton FOLDER	Cari video di folder pilihan
+Nonton	nonton --ascii	Tonton dengan blok warna terminal
+Nonton	nonton --window	Buka video di jendela mpv
+Nonton	↑ / ↓ lalu Enter	Pilih dan putar video dari daftar
+Nonton	Esc	Keluar dari daftar video
+Nonton	Spasi	Putar atau jeda video
+Nonton	← / →	Mundur atau maju 5 detik
+Nonton	↓ / ↑	Mundur atau maju 1 menit saat menonton
+Nonton	9 / 0	Kecilkan atau besarkan volume
+Nonton	m	Matikan atau nyalakan suara
+Nonton	j	Ganti trek subtitle
+Nonton	v	Tampilkan atau sembunyikan subtitle
+Nonton	z / x	Majukan atau tunda subtitle 0,1 detik
+Nonton	#	Ganti trek audio
+Nonton	[ / ]	Perlambat atau percepat video
+Nonton	Backspace	Kembalikan kecepatan normal
+Nonton	q	Hentikan video dan simpan posisi terakhir
+Web	web	Buka browser teks TextSurfer
+Web	web kata kunci	Cari di Bing atau masukkan URL langsung
+Web	web --images URL	Muat halaman beserta gambar
+Web	web --dump URL	Cetak teks halaman dan keluar
+Web	Ctrl+L	Ketik alamat atau pencarian baru
+Web	Tab / Shift+Tab	Pilih tautan berikutnya atau sebelumnya
+Web	Enter	Buka alamat atau tautan pilihan
+Web	↑ / ↓	Gulir halaman
+Web	Ctrl+B → Ctrl+B	Kembali ke halaman sebelumnya lewat tmux
+Web	Ctrl+F	Maju ke halaman berikutnya
+Web	Alt+← / Alt+→	Kembali atau maju
+Web	Ctrl+R	Muat ulang halaman
+Web	Ctrl+T / Ctrl+W	Buka tab baru atau tutup tab aktif
+Web	Ctrl+N / Ctrl+P	Pindah ke tab berikutnya atau sebelumnya
+Web	F10	Buka menu TextSurfer
+Web	Esc	Kembali dari kolom alamat ke halaman
+Web	Ctrl+Q	Keluar dari browser teks
+Firefox	web --full	Buka Firefox untuk situs dengan JavaScript
+Firefox	web --full URL	Buka alamat atau cari kata kunci
+Firefox	Ctrl+L	Ketik alamat atau pencarian baru
+Firefox	Ctrl+U	Kosongkan kolom alamat
+Firefox	Enter	Buka alamat atau tautan pilihan
+Firefox	Esc	Kembali dari kolom alamat ke halaman
+Firefox	Tab / Shift+Tab	Pilih elemen berikutnya atau sebelumnya
+Firefox	Klik kiri	Buka tautan atau pilih kolom isian
+Firefox	Roda mouse	Gulir halaman
+Firefox	Ctrl+B → Ctrl+B	Kembali ke halaman sebelumnya lewat tmux
+Firefox	Ctrl+F	Maju ke halaman berikutnya
+Firefox	Ctrl+R	Muat ulang halaman
+Firefox	Ctrl+N	Pindah ke tab berikutnya
+Firefox	Ctrl+W	Tutup tab aktif
+Firefox	Ctrl+Q	Keluar dari Firefox
+WhatsApp	wa	Buka Send-rs atau tautkan akun lewat QR
+WhatsApp	wa --mock	Coba chat demo tanpa akun
+WhatsApp	wa emoji	Pilih dan salin emoji ke clipboard
+WhatsApp	j / k	Pindah ke bawah atau atas
+WhatsApp	Enter	Buka chat terpilih
+WhatsApp	/	Cari chat atau pesan di percakapan
+WhatsApp	Tab	Pindah antara daftar, chat dan kolom tulis
+WhatsApp	i	Mulai menulis pesan
+WhatsApp	Ctrl+B → e	Saat menulis, cari emoji seperti nangis atau api
+WhatsApp	Alt+Enter	Sisipkan baris baru
+WhatsApp	Enter	Kirim pesan dari kolom tulis
+WhatsApp	Esc	Tinggalkan kolom tulis atau tutup dialog
+WhatsApp	yy	Salin teks pesan terpilih
+WhatsApp	cc	Edit pesan terpilih
+WhatsApp	dd	Hapus pesan terpilih
+WhatsApp	Ctrl+V	Tempel gambar atau berkas untuk ditinjau
+WhatsApp	s	Buka pengaturan
+WhatsApp	?	Lihat bantuan Send-rs
+WhatsApp	Ctrl+C	Keluar dari WhatsApp
+tmux	Ctrl+B → ?	Lihat daftar pintasan bawaan tmux
+tmux	Ctrl+B → Ctrl+B	Kirim Ctrl+B langsung ke aplikasi aktif
+tmux	Ctrl+B → arah	Pindah panel dengan tombol panah
+tmux	Ctrl+B → o	Fokus ke panel berikutnya
+tmux	Ctrl+B → z	Perbesar panel atau kembalikan tata letak
+tmux	Ctrl+B → %	Bagi panel menjadi kiri dan kanan
+tmux	Ctrl+B → "	Bagi panel menjadi atas dan bawah
+tmux	Ctrl+B → c	Buat jendela tmux baru
+tmux	Ctrl+B → w	Pilih jendela dari daftar
+tmux	Ctrl+B → n / p	Jendela berikutnya atau sebelumnya
+tmux	Ctrl+B → [	Lihat riwayat dan masuk mode salin
+tmux	Ctrl+B → ]	Tempel teks terakhir yang disalin di tmux
+tmux	Ctrl+B → r	Gambar ulang tampilan terminal
+tmux	Ctrl+B → :	Buka baris perintah tmux
+Ghostty	Ctrl+Shift+C / V	Salin pilihan atau tempel dari clipboard
+Ghostty	Ctrl+Shift+F	Cari teks di terminal
+Ghostty	Ctrl+Shift+P	Buka palet perintah Ghostty
+Ghostty	Ctrl+Shift+T / W	Buka tab baru atau tutup tab aktif
+Ghostty	Ctrl+Tab	Ke tab berikutnya
+Ghostty	Ctrl+Shift+Tab	Ke tab sebelumnya
+Ghostty	Alt+1 … 9	Pilih tab Ghostty sesuai nomor
+Ghostty	Ctrl+Shift+N	Buka jendela Ghostty baru
+Ghostty	Ctrl+Enter	Aktifkan atau matikan layar penuh
+Ghostty	Ctrl++ / Ctrl+-	Perbesar atau perkecil huruf
+Ghostty	Ctrl+0	Kembalikan ukuran huruf
+Ghostty	Ctrl+Shift+O / E	Bagi jendela ke kanan atau ke bawah
+Ghostty	Ctrl+Alt+arah	Pindah bagian jendela Ghostty
+Ghostty	Ctrl+Shift+Enter	Perbesar bagian jendela Ghostty yang aktif
+Ghostty	Ctrl+,	Buka konfigurasi
+Ghostty	Ctrl+Shift+,	Muat ulang konfigurasi Ghostty

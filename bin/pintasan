@@ -1,0 +1,166 @@
+#!/usr/bin/python3
+"""Daftar pintasan lokal. Tidak menjalankan perintah yang ditampilkan."""
+import argparse
+import curses
+import os
+from pathlib import Path
+import sys
+import textwrap
+
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "pinfetch"
+
+
+def catalog():
+    rows = []
+    for line in (CONFIG / "pintasan.tsv").read_text(encoding="utf-8").splitlines():
+        if line.strip() and not line.startswith("#"):
+            group, key, action = line.split("\t")
+            rows.append((group, key, action))
+    return rows
+
+
+def matches(rows, category, query):
+    words = query.casefold().split()
+    return [(group, key, action) for group, key, action in rows
+            if (not category or category == group)
+            and all(w in f"{group} {key} {action}".casefold() for w in words)]
+
+
+def lines_for(rows, width):
+    """Wrap long entries instead of cutting off the explanation on small screens."""
+    keys = min(max((len(key) for _, key, _ in rows), default=0), max(10, width // 3))
+    prev = None
+    lines = []
+    for group, key, action in rows:
+        if group != prev:
+            if prev:
+                lines.append(("", "", 0))
+            lines.append((group, "", -1))
+            prev = group
+        indent = keys + 3 if len(key) <= keys and width >= 38 else 2
+        parts = textwrap.wrap(action, max(1, width - indent))
+        if indent == 2:
+            lines.extend((part, "", 0) for part in textwrap.wrap(key, max(1, width)))
+            key = ""
+        for part in parts:
+            lines.append((key, part, indent))
+            key = ""
+    return lines
+
+
+def ui(win, rows, query):
+    curses.set_escdelay(35)
+    try:
+        curses.curs_set(0)
+    except curses.error:
+        pass
+    curses.mouseinterval(0)
+    curses.mousemask(curses.BUTTON1_PRESSED | curses.BUTTON4_PRESSED | curses.BUTTON5_PRESSED)
+    if curses.has_colors():
+        curses.use_default_colors()
+        for i, color in enumerate((183, 116, 248, 216), 1):
+            curses.init_pair(i, color if curses.COLORS >= 256 else (5, 6, 7, 3)[i - 1], -1)
+    def ink(n):
+        return curses.color_pair(n) if curses.has_colors() else 0
+    title = ink(1) | curses.A_BOLD
+    active = ink(2) | curses.A_BOLD
+    muted = ink(3)
+    groups = ["Semua"] + list(dict.fromkeys(row[0] for row in rows))
+    selected = offset = 0
+    while True:
+        h, w = win.getmaxyx()
+        sidebar = w >= 70 and h >= len(groups) + 6
+        x = 19 if sidebar else 2
+        width = max(1, w - x - 2)
+        page = max(1, h - 5)
+        result = matches(rows, groups[selected] if selected else None, query)
+        lines = lines_for(result, width)
+        limit = max(0, len(lines) - page)
+        offset = min(limit, max(0, offset))
+        win.erase()
+        def put(y, at, s, attr=0):
+            if 0 <= y < h and at < w - 1:
+                try:
+                    win.addnstr(y, at, s, w - at - 1, attr)
+                except curses.error:
+                    pass
+        count = f"{len(result)} pintasan"
+        put(0, 2, "Cari  ", active)
+        field = query[-max(1, w - 29):] + "▏" if query else "ketik kata atau tombol…"
+        put(0, 8, field, curses.A_BOLD if query else muted)
+        if w >= 54:
+            put(0, w - len(count) - 2, count, title)
+        put(1, 1, "─" * max(0, w - 2), muted)
+        if sidebar:
+            for i, group in enumerate(groups):
+                put(2+i, 1, (" ▸ " if i == selected else "   ") + group,
+                    active if i == selected else muted)
+            for y in range(2, h-2):
+                put(y, 16, "│", muted)
+        if not result:
+            put(2, x, "Tidak ada hasil. Ctrl+U untuk menghapus.", ink(4))
+        for i, (key, desc, indent) in enumerate(lines[offset:offset+page]):
+            if indent == -1:
+                put(i+2, x, key.upper(), title)
+            else:
+                put(i+2, x, key, active)
+                if desc:
+                    put(i+2, x+indent, desc)
+        put(h-3, 1, "─" * max(0, w - 2), muted)
+        if w >= 75:
+            hint = "← → kategori   ↑ ↓ gulir   Ctrl+U reset   Esc tutup"
+        else:
+            hint = "←→ grup   ↑↓ gulir   Esc tutup"
+        put(h-2, 2, hint, muted)
+        page_no = f"{offset+1}–{min(offset+page,len(lines))}/{len(lines)}" if lines else ""
+        status = page_no if sidebar else groups[selected]
+        if w > len(hint) + len(status) + 5:
+            put(h-2, w-len(status)-2, status, ink(4))
+        win.refresh()
+        k = win.get_wch()
+        if k in ("\x1b", "\x03", "\x11", curses.KEY_F1):
+            return
+        if k == curses.KEY_MOUSE:
+            try:
+                _, mx, my, _, state = curses.getmouse()
+            except curses.error:
+                continue
+            if state & curses.BUTTON4_PRESSED:
+                offset -= 3
+            elif state & curses.BUTTON5_PRESSED:
+                offset += 3
+            elif sidebar and mx < 16 and 0 <= my-2 < len(groups):
+                selected, offset = my-2, 0
+        elif k in (curses.KEY_LEFT, curses.KEY_RIGHT, "\t", curses.KEY_BTAB):
+            selected = (selected + (-1 if k in (curses.KEY_LEFT, curses.KEY_BTAB) else 1)) % len(groups)
+            offset = 0
+        elif k in (curses.KEY_UP, curses.KEY_DOWN):
+            offset += 1 if k == curses.KEY_DOWN else -1
+        elif k in (curses.KEY_PPAGE, curses.KEY_NPAGE):
+            offset += page if k == curses.KEY_NPAGE else -page
+        elif k in (curses.KEY_HOME, curses.KEY_END):
+            offset = 0 if k == curses.KEY_HOME else limit
+        elif k == "\x15":
+            query, selected, offset = "", 0, 0
+        elif k in ("\x7f", "\b", curses.KEY_BACKSPACE):
+            query, offset = query[:-1], 0
+        elif isinstance(k, str) and k.isprintable() and len(query) < 100:
+            query += k
+            selected = offset = 0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("kata", nargs="*", help="Kata kunci, misalnya emoji atau sonora")
+    parser.add_argument("--list", action="store_true", help="Cetak daftar sebagai teks")
+    args = parser.parse_args()
+    query = " ".join(args.kata)
+    rows = catalog()
+    if args.list or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        for group, key, action in matches(rows, None, query):
+            print(f"{group:12} {key:25} {action}")
+    else:
+        try:
+            curses.wrapper(ui, rows, query)
+        except KeyboardInterrupt:
+            pass

@@ -14,6 +14,22 @@ Setup terminal harianku di Linux dengan tema Rosé Pine Moon. Pinfetch menampilk
 └─────────────────────────────────────────┴─────────────────┘
 ```
 
+## Lupa pintasan?
+
+Tekan **F1** di panel mana pun dalam sesi Pinfetch. Kalau F1 dipakai laptop, tekan **Ctrl+B**, lepas, lalu tekan **h**. Panel bantuan muncul di atas sesi aktif. Coba ketik `emoji`, `lirik`, `subtitle` atau `browser`. Tombol yang ditampilkan hanya untuk dibaca.
+
+| Tombol dalam bantuan | Fungsi |
+|---|---|
+| Ketik langsung | Cari tombol, nama aplikasi atau fungsi di semua kategori. |
+| ← / → atau Tab | Pindah kategori. Pada layar lebar, nama kategori juga bisa diklik. |
+| ↑ / ↓ atau roda mouse | Gulir daftar. Gunakan Page Up, Page Down, Home dan End untuk melompat. |
+| Ctrl+U | Hapus pencarian dan kembali ke semua kategori. |
+| Esc atau F1 | Tutup bantuan dan kembali ke panel tadi. |
+
+Untuk meneruskan **F1** ke aplikasi di dalam tmux, tekan **Ctrl+B** lalu **F1**. Daftar asli tmux tetap tersedia lewat **Ctrl+B** lalu **?**. Di luar tmux, jalankan `pintasan` atau `pintasan emoji`. Gunakan `pintasan --list` untuk keluaran teks.
+
+## Aplikasi dan perintah
+
 | Perintah | Yang terbuka |
 |---|---|
 | [`nonton`](apps/nonton/) | Pemutar video mpv di panel aktif. Ketik judul untuk mencari di Downloads dan Videos. |
@@ -179,6 +195,7 @@ Jika Sonora menyediakan romanisasi, panel hanya menampilkan versi huruf Latin se
 |---|---|
 | `~/.config/pinfetch/` | `config/` untuk `config`, `rose.py`, `contributions.py`, `city*.py`, `city.zsh`, `boxes.conf`, `images/`, `ghostty.tmux.conf`, dan `sonora*.py` |
 | `~/.local/bin/spotify-panel` | `bin/spotify-panel` |
+| `~/.local/bin/pintasan` dan `~/.config/pinfetch/pintasan.*` | `bin/pintasan`, [katalog](config/pintasan.tsv), dan [tombol tmux](config/pintasan.tmux.conf) |
 | `~/.local/bin/latar` | `bin/latar` |
 | `~/.config/ghostty/` | `ghostty/config.ghostty`, `ghostty/auto/theme.ghostty`, `ghostty/auto/latar.ghostty`, dan `ghostty/motif/` |
 | `~/.local/share/kitty-pinfetch/pinfetch/` | `runtime/pinfetch/` untuk kode Pinfetch beserta integrasi tmux |
