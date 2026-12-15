@@ -1,0 +1,95 @@
+# Kebutuhan per modul
+
+[Dari panduan utama](README.md), pilih modul lalu siapkan hanya paket yang diperlukan di bawah. Contoh paket mengikuti Ubuntu 26.04 x86-64, sistem tempat backup ini diuji. Untuk laptop lain, cek `uname -m`, `ldd --version` dan `/usr/bin/python3 --version`. Gunakan direktori standar Linux di bawah `$HOME`.
+
+## Dasar
+
+- Gunakan Git untuk mengambil repo dan Python sistem 3.11+ untuk seluruh koleksi. Catur memakai `tomllib`, `curses` dan `lzma` dari pustaka standar Python.
+- Jalankan `./restore.py` sebagai pengguna biasa. Tambahkan `~/.local/bin` ke PATH. Contoh `sudo apt install` di bawah hanya untuk menyiapkan sistem.
+- Tidak perlu virtualenv atau pip untuk restore standar. Modul Sonora menggunakan paket Python dari distro. Akses jaringan diperlukan saat clone, saat memasang dependensi yang belum ada dan untuk layanan daring.
+
+```sh
+sudo apt install git python3
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+## Catur
+
+Linux x86-64, glibc 2.39+, ALSA, libgcc, libstdc++, Python 3.11+ dan terminal UTF-8. Sediakan sekitar 100 MB untuk program hasil ekstraksi di luar ukuran clone. Semua bot sudah ada di repo. Build Rust dan compiler C hanya untuk membangun ulang program.
+
+```sh
+sudo apt install libasound2t64 libgcc-s1 libstdc++6
+./restore.py --only catur
+catur bot --list
+```
+
+## Nonton
+
+Gunakan mpv dengan keluaran Kitty dan opsi pengaturan ukuran Kitty. Paket lokal dipakai di Ubuntu 26.04 amd64 dengan `dpkg-deb` jika cocok. Beberapa pustaka media sistem mungkin masih diperlukan. Mode panel memakai Ghostty, tmux dengan passthrough dan `/dev/shm` yang dapat ditulis. Lihat [alternatif mpv dan mode jendela](apps/nonton/).
+
+```sh
+./restore.py --only nonton
+# Jika pustaka mpv masih kurang di Debian atau Ubuntu
+./restore.py --only nonton --install-deps
+```
+
+## Web
+
+TextSurfer bawaan memerlukan Linux x86-64 dengan glibc 2.43. Untuk sistem lain, lihat [build dari sumber](apps/web/#memulihkan-browser-saja). Firefox bersifat opsional dan memerlukan Node.js 20+, npm, Pillow atau TurboJPEG, Ghostty dan `/dev/shm`.
+
+```sh
+./restore.py --only web
+# Tambahan khusus Firefox
+sudo apt install nodejs npm python3-pil
+python3 apps/web/install.py --full
+```
+
+## WhatsApp
+
+Send-rs bawaan memakai Linux x86-64, glibc, ALSA, Bash dan `flock`. Untuk emoji, siapkan juga data Unicode, font emoji, tmux dan xclip untuk clipboard X11. Tautkan akun di [WhatsApp](apps/wa/) setelah mencoba mode demo.
+
+```sh
+sudo apt install bash util-linux libasound2t64 unicode-data fonts-noto-color-emoji tmux xclip
+./restore.py --only wa
+wa --mock
+```
+
+## Ghostty
+
+Pasang Ghostty 1.4+ dan Nerd Font untuk ikon. Konfigurasi menjalankan `/usr/bin/zsh`. Perintah latar memakai procps.
+
+```sh
+sudo apt install zsh procps
+./restore.py --only ghostty
+```
+
+## Pinfetch
+
+Siapkan Ghostty dengan Zsh, tmux (diuji dengan 3.6), Fastfetch dan `kitten` dari Kitty di PATH. Untuk kalender kontribusi, pasang GitHub CLI lalu jalankan `gh auth login`. Modul ini menambahkan startup Zsh dan dapat digunakan dengan tema Ghostty milikmu sendiri.
+
+```sh
+sudo apt install zsh tmux procps
+./restore.py --only pinfetch
+pinfetch doctor
+```
+
+## Kota dan Pintasan
+
+Keduanya cukup dengan Python sistem dan terminal UTF-8. Kota memerlukan warna 24-bit dan minimal 44 × 16 sel. Pintasan menggunakan curses. Tambahkan Pinfetch untuk kota otomatis dan bantuan F1 di tmux. Pengaturan [cuaca lokal](terminal/kota/#cuaca-lokal-setelah-pindah-os) opsional.
+
+```sh
+./restore.py --only kota pintasan
+kota demo
+pintasan catur
+```
+
+## Sonora
+
+Gunakan sesi desktop dengan D-Bus, Flatpak dan [Sonora](terminal/sonora/) yang sudah terhubung ke Spotify. Versi yang diuji adalah 0.53.0. Spektrum menggunakan PipeWire dan NumPy. Sampul album menggunakan modul gambar Pinfetch.
+
+```sh
+sudo apt install flatpak pipewire-bin python3-gi python3-wcwidth python3-numpy
+flatpak install --user https://sonorahq.github.io/sonora/sonora.flatpakref
+./restore.py --only sonora
+spotify-panel
+```

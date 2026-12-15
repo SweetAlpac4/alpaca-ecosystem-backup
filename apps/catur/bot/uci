@@ -1,0 +1,50 @@
+#!/bin/sh
+# Chess TUI starts a fresh process for each move. Keep the search small on N100.
+set -eu
+name=${0##*/}
+cd "${0%/*}/../engines/games"
+case "$name" in
+  ethereal) command=./ethereal-chess; export LD_LIBRARY_PATH="$PWD/../lib/x86_64-linux-gnu" ;;
+  toga) command=./toga2 ;;
+  stockfish|glaurung) command="./$name" ;;
+  *) exit 2 ;;
+esac
+# Send only options supported by the chosen engine. Suppress opening-book I/O.
+{
+    level=off
+    while IFS= read -r msg; do
+        case "$msg" in
+            uci)
+                printf 'uci\nsetoption name Hash value 8\n'
+                case "$name" in
+                    toga) printf 'setoption name Number of Threads value 1\nsetoption name OwnBook value false\n' ;;
+                    glaurung) printf 'setoption name Threads value 1\nsetoption name OwnBook value false\n' ;;
+                    *) printf 'setoption name Threads value 1\n' ;;
+                esac ;;
+            'setoption name UCI_LimitStrength value true') : ;;
+            'setoption name UCI_Elo value '*)
+                level=${msg##* }
+                # The low presets are below Stockfish's minimum UCI_Elo.
+                if [ "$name" = stockfish ]; then
+                    case "${msg##* }" in
+                        400) printf 'setoption name Skill Level value 0\n' ;;
+                        900) printf 'setoption name Skill Level value 4\n' ;;
+                        *) printf 'setoption name UCI_LimitStrength value true\n%s\n' "$msg" ;;
+                    esac
+                fi ;;
+            'go '*)
+                # Medium uses a 120 ms cap. Vary its search depth per engine.
+                # Keep the exact depth when the player sets it manually.
+                if [ "$level" = 900 ]; then
+                    case "$name" in
+                        ethereal) msg='go depth 6 movetime 120' ;;
+                        toga) msg='go depth 5 movetime 120' ;;
+                    esac
+                fi
+                printf '%s\n' "$msg" ;;
+            quit) break ;;
+            *) printf '%s\n' "$msg" ;;
+        esac
+    done
+    printf 'quit\n'
+} | "$command"

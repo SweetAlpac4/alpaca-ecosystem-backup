@@ -1,0 +1,357 @@
+diff --git a/src/app/bot.rs b/src/app/bot.rs
+index c899945..5653d8c 100644
+--- a/src/app/bot.rs
++++ b/src/app/bot.rs
+@@ -2,6 +2,7 @@
+
+ use crate::constants::Popups;
+ use crate::game_logic::bot::Bot;
++use crate::game_logic::game::GameState;
+ use crate::sound::play_move_sound;
+ use crate::{app::App, game_logic::clock::Clock};
+ use shakmaty::{Color, Move};
+@@ -56,9 +57,8 @@ impl App {
+         if let Some(rx) = &self.bot_state.bot_move_receiver {
+             match rx.try_recv() {
+                 Ok(Ok(bot_move)) => {
+-                    self.apply_bot_move(bot_move);
+                     self.bot_state.bot_move_receiver = None;
+-                    return true;
++                    return self.apply_bot_move(bot_move);
+                 }
+                 Ok(Err(e)) => {
+                     log::error!("Bot engine error: {e}");
+@@ -73,68 +73,39 @@ impl App {
+     }
+
+     /// Applies a bot move. Records captures, updates position history, switches turn, and plays the move sound.
+-    pub fn apply_bot_move(&mut self, bot_move: Move) {
++    pub fn apply_bot_move(&mut self, bot_move: Move) -> bool {
+         use shakmaty::Position;
+
+-        let current_position = match self.game.logic.game_board.current_position() {
+-            Some(pos) => pos.clone(),
+-            None => {
+-                log::error!("Cannot apply bot move: position history is empty");
+-                return;
+-            }
+-        };
+-
+-        // Record captured piece (before applying the move) so material display is correct
+-        match &bot_move {
+-            Move::Normal { .. } => {
+-                if let Some(captured_piece) = current_position.board().piece_at(bot_move.to()) {
+-                    self.game.logic.game_board.taken_pieces.push(captured_piece);
+-                }
+-            }
+-            Move::EnPassant { .. } => {
+-                if let (Some(from_square), to_square) = (bot_move.from(), bot_move.to()) {
+-                    // Captured pawn sits on the destination file but the origin rank (behind the passing pawn).
+-                    let captured_pawn_square =
+-                        shakmaty::Square::from_coords(to_square.file(), from_square.rank());
+-                    if let Some(captured_piece) =
+-                        current_position.board().piece_at(captured_pawn_square)
+-                    {
+-                        self.game.logic.game_board.taken_pieces.push(captured_piece);
+-                    }
+-                }
+-            }
+-            Move::Castle { .. } | Move::Put { .. } => {}
++        if !self.game.logic.is_bot_turn() || self.game.logic.game_state != GameState::Playing {
++            return false;
+         }
+
+-        // Store in history
+-        let Some(from_square) = bot_move.from() else {
+-            log::error!("Bot move has no from square");
+-            return;
++        // Validate before recording any captures or changing history.
++        let board = &mut self.game.logic.game_board;
++        let Some(position) = board.current_position() else {
++            return false;
+         };
+-        // Normalize all move types to Normal for history display (castles/en-passant share the same fields).
+-        self.game.logic.game_board.move_history.push(Move::Normal {
+-            role: bot_move.role(),
+-            from: from_square,
+-            capture: bot_move.capture(),
+-            to: bot_move.to(),
+-            promotion: bot_move.promotion(),
+-        });
+-
+-        let Ok(new_position) = current_position.play(&bot_move) else {
++        let Ok(next) = position.clone().play(&bot_move) else {
+             log::error!("Failed to play bot move");
+-            return;
++            return false;
+         };
+-        self.game
+-            .logic
+-            .game_board
+-            .position_history
+-            .push(new_position);
+-        // Reset history navigation. A new move invalidates any in-progress replay and restores board orientation.
+-        self.game.logic.game_board.history_position_index = None;
+-        self.game.logic.game_board.original_flip_state = None;
+-        self.game.logic.switch_player_turn();
+
+-        // Play move sound
++        let captured = match &bot_move {
++            Move::Normal { to, .. } => position.board().piece_at(*to),
++            Move::EnPassant { from, to } => position
++                .board()
++                .piece_at(shakmaty::Square::from_coords(to.file(), from.rank())),
++            Move::Castle { .. } | Move::Put { .. } => None,
++        };
++        if let Some(piece) = captured {
++            board.taken_pieces.push(piece);
++        }
++        board.move_history.push(bot_move);
++        board.position_history.push(next);
++        board.history_position_index = None;
++        board.original_flip_state = None;
++        self.game.logic.switch_player_turn();
+         play_move_sound();
++        true
+     }
+ }
+diff --git a/src/app/game.rs b/src/app/game.rs
+index 2fceef5..9bdc3db 100644
+--- a/src/app/game.rs
++++ b/src/app/game.rs
+@@ -108,11 +108,14 @@ impl App {
+             });
+         }
+
++        // Ignore any pending reply for the previous position.
++        self.bot_state.bot_move_receiver = None;
+         self.game = Game::default();
+
+         self.game.logic.bot = bot;
+         self.game.logic.opponent = opponent;
+         if let Some(bot) = self.game.logic.bot.as_mut() {
++            bot.bot_will_move = false;
+             bot.is_bot_starting =
+                 self.game_mode_state.selected_color.unwrap_or(Color::White) == Color::Black;
+         }
+diff --git a/src/app/resume.rs b/src/app/resume.rs
+index 7894fa3..acd3837 100644
+--- a/src/app/resume.rs
++++ b/src/app/resume.rs
+@@ -174,7 +174,7 @@ impl App {
+     /// FEN) are surfaced via an error popup; the menu state is left intact
+     /// so the user can try again or start a new game.
+     pub fn resume_from_saved(&mut self, mode: ResumeMode) -> bool {
+-        let Some(saved) = load(mode) else {
++        let Some(mut saved) = load(mode) else {
+             self.ui_state
+                 .show_message_popup("No saved game to resume.".to_string(), Popups::Error);
+             return false;
+@@ -226,6 +226,11 @@ impl App {
+             // resumed game has full history (P/N navigation, move log).
+             // `reconstruct_history` resets the board, applies each move, and
+             // sanity-checks the final position against `expected_fen`.
++            // A late engine reply could previously record the same move twice.
++            // Identical consecutive UCI moves are impossible in standard chess.
++            if mode == ResumeMode::Bot {
++                saved.moves_uci.dedup();
++            }
+             let moves_joined = saved.moves_uci.join(" ");
+             self.game
+                 .logic
+@@ -280,10 +285,7 @@ impl App {
+
+                 // Re-launch the engine. `Bot::new` matches the `bot_setup`
+                 // call path so the resumed game behaves like a fresh one.
+-                let is_bot_starting = self.game.logic.player_turn != player_color
+-                    && player_color == Color::White
+-                    || (player_color == Color::Black
+-                        && self.game.logic.player_turn == Color::White);
++                let is_bot_starting = player_color == Color::Black;
+                 self.game.logic.bot = Some(Bot::new(
+                     &bot_cfg.path,
+                     is_bot_starting,
+diff --git a/src/game_logic/game.rs b/src/game_logic/game.rs
+index bdaf421..80c691c 100644
+--- a/src/game_logic/game.rs
++++ b/src/game_logic/game.rs
+@@ -102,6 +102,10 @@ impl Game {
+
+     /// Methods to select a cell on the board
+     pub fn handle_cell_click(&mut self, player_color: Option<shakmaty::Color>) {
++        if self.logic.is_bot_turn() {
++            return;
++        }
++
+         // In TCP multiplayer mode, check if it's the player's turn
+         if let Some(opponent) = &self.logic.opponent
+             && opponent.is_tcp_multiplayer()
+@@ -358,6 +362,9 @@ impl Game {
+     }
+
+     pub fn apply_player_move(&mut self, from: Square, to: Square, promotion: Option<Role>) -> bool {
++        if self.logic.is_bot_turn() {
++            return false;
++        }
+         let role_from = match self.logic.game_board.get_role_at_square(&from) {
+             Some(role) => role,
+             None => return false,
+@@ -376,6 +383,7 @@ impl Game {
+             .increment_consecutive_non_pawn_or_capture(role_from, role_to);
+
+         self.logic.game_board.move_history.push(executed_move);
++        self.ui.unselect_cell();
+
+         self.logic.update_game_state();
+
+@@ -399,6 +407,13 @@ impl Game {
+ }
+
+ impl GameLogic {
++    /// Ownership does not depend on whether the engine thread has started or finished.
++    pub fn is_bot_turn(&self) -> bool {
++        self.bot
++            .as_ref()
++            .is_some_and(|bot| self.player_turn == Color::from_white(bot.is_bot_starting))
++    }
++
+     pub fn update_game_state(&mut self) {
+         let new_state = if self.game_board.is_checkmate() {
+             GameState::Checkmate
+diff --git a/src/handlers/handler.rs b/src/handlers/handler.rs
+index 3c41f3c..4160663 100644
+--- a/src/handlers/handler.rs
++++ b/src/handlers/handler.rs
+@@ -137,7 +137,7 @@ pub fn chess_inputs(app: &mut App, key_event: KeyEvent) {
+             app.cycle_skin(true); // Cycle through available skins
+             app.update_config_from_app();
+         }
+-        KeyCode::Char('m') => {
++        KeyCode::Char('m') if !app.game.logic.is_bot_turn() => {
+             app.game.ui.prompt.reset();
+             app.ui_state.current_popup = Some(Popups::MoveInputSelection)
+         }
+@@ -175,6 +175,10 @@ pub fn handle_mouse_events(mouse_event: MouseEvent, app: &mut App) -> AppResult<
+
+     // Only process left mouse button clicks
+     if mouse_event.kind == MouseEventKind::Down(MouseButton::Left) {
++        // Mouse selection can happen directly, before handle_cell_click.
++        if app.game.logic.is_bot_turn() {
++            return Ok(());
++        }
+         // Ignore clicks when game has ended
+         if app.game.logic.game_state == GameState::Checkmate
+             || app.game.logic.game_state == GameState::Draw
+diff --git a/src/handlers/popup.rs b/src/handlers/popup.rs
+index f6c6d4d..bed695c 100644
+--- a/src/handlers/popup.rs
++++ b/src/handlers/popup.rs
+@@ -367,6 +367,10 @@ fn handle_new_game_confirmation(app: &mut App, key_event: KeyEvent) {
+ }
+
+ fn handle_move_input_selection(app: &mut App, key_event: KeyEvent) {
++    // The prompt stays open after a typed move. Do not queue another move.
++    if app.game.logic.is_bot_turn() && key_event.code != KeyCode::Esc {
++        return;
++    }
+     match key_event.code {
+         KeyCode::Enter => {
+             let raw = app.game.ui.prompt.input.trim().to_string();
+diff --git a/tests/app_tests.rs b/tests/app_tests.rs
+index 8d40c9b..51b9ae3 100644
+--- a/tests/app_tests.rs
++++ b/tests/app_tests.rs
+@@ -349,3 +349,93 @@ mod local_game_tests {
+         Ok(())
+     }
+ }
++
++#[cfg(test)]
++mod bot_turn_tests {
++    use chess_tui::{
++        app::App,
++        constants::{Pages, Popups},
++        game_logic::bot::Bot,
++        handlers::handler::handle_key_events,
++    };
++    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
++    use shakmaty::{Color, Move, Square, uci::UciMove};
++
++    fn bot_game(human: Color) -> App {
++        crate::common::isolate_resume_saves();
++        let mut app = App::default();
++        app.ui_state.current_page = Pages::Bot;
++        app.game_mode_state.selected_color = Some(human);
++        app.game.logic.bot = Some(Bot::new("", human == Color::Black, 1, None));
++        app
++    }
++
++    fn legal(app: &App, uci: &str) -> Move {
++        uci.parse::<UciMove>()
++            .unwrap()
++            .to_move(app.game.logic.game_board.position_ref())
++            .unwrap()
++    }
++
++    fn press(app: &mut App, code: KeyCode) {
++        handle_key_events(KeyEvent::new(code, KeyModifiers::NONE), app).unwrap();
++    }
++
++    #[test]
++    fn cannot_play_white_opening_for_engine_even_before_search_starts() {
++        let mut app = bot_game(Color::Black);
++        let opening = legal(&app, "e2e4");
++        app.game.ui.cursor_coordinates = Square::E2.into();
++        press(&mut app, KeyCode::Enter);
++        assert!(app.game.ui.selected_square.is_none());
++        press(&mut app, KeyCode::Char('m'));
++        assert!(app.ui_state.current_popup.is_none());
++        assert!(!app.submit_typed_move(&opening));
++        assert!(app.game.logic.game_board.move_history.is_empty());
++        assert!(app.apply_bot_move(opening));
++        assert!(app.submit_typed_move(&legal(&app, "e7e5")));
++    }
++
++    #[test]
++    fn open_prompt_cannot_submit_or_buffer_the_engines_move() {
++        let mut app = bot_game(Color::White);
++        for c in "me4".chars() {
++            press(&mut app, KeyCode::Char(c));
++        }
++        press(&mut app, KeyCode::Enter);
++        assert_eq!(app.ui_state.current_popup, Some(Popups::MoveInputSelection));
++        let reply = legal(&app, "e7e5");
++        let (tx, rx) = std::sync::mpsc::channel();
++        app.bot_state.bot_move_receiver = Some(rx);
++        press(&mut app, KeyCode::Char('e'));
++        press(&mut app, KeyCode::Char('5'));
++        press(&mut app, KeyCode::Enter);
++        assert!(app.game.ui.prompt.input.is_empty());
++        assert!(!app.submit_typed_move(&reply));
++        assert_eq!(app.game.logic.game_board.move_history.len(), 1);
++        tx.send(Ok(reply.clone())).unwrap();
++        assert!(app.check_and_apply_bot_move());
++        assert!(!app.apply_bot_move(reply));
++        assert_eq!(app.game.logic.game_board.move_history.len(), 2);
++        assert!(app.game.logic.game_board.taken_pieces.is_empty());
++        assert_eq!(app.game.logic.player_turn, Color::White);
++    }
++
++    #[test]
++    fn invalid_reply_cannot_mutate_history_and_restart_drops_previous_search() {
++        let mut app = bot_game(Color::White);
++        let opening = legal(&app, "e2e4");
++        assert!(app.submit_typed_move(&opening));
++        assert!(!app.apply_bot_move(opening));
++        assert_eq!(app.game.logic.game_board.move_history.len(), 1);
++        assert_eq!(app.game.logic.game_board.position_history.len(), 2);
++        assert!(app.game.logic.game_board.taken_pieces.is_empty());
++        let (tx, rx) = std::sync::mpsc::channel();
++        app.bot_state.bot_move_receiver = Some(rx);
++        let reply = legal(&app, "e7e5");
++        app.restart();
++        assert!(tx.send(Ok(reply)).is_err());
++        assert!(!app.game.logic.is_bot_turn());
++        assert!(app.game.logic.game_board.move_history.is_empty());
++    }
++}

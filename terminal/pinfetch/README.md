@@ -1,0 +1,35 @@
+# Pinfetch
+
+`./restore.py --only pinfetch` memasang panel atas, runtime, GIF dan konfigurasi tmux. Pemasang menambahkan blok startup ke `~/.zshrc` sambil mempertahankan konfigurasi pengguna. Buka tab baru di Ghostty dengan Zsh. Lihat [kebutuhan sistem](../../REQUIREMENTS.md#pinfetch).
+
+Untuk menambahkan panel kanan, jalankan `./restore.py --only sonora`. Tema, kota dan bantuan F1 dapat dipasang terpisah. Perintah `./restore.py --only terminal` memulihkan kelima modul sekaligus.
+
+## Contoh sesi lengkap
+
+Setup terminal harianku di Linux dengan tema Rosé Pine Moon. Pinfetch menampilkan GIF Ayame, info sistem, jam, dan kutipan di atas. Di bawahnya, tmux membagi ruang untuk Zsh atau Codex di kiri (70%) dan pemutar Sonora di kanan (30%). Fokus awal ada di shell kiri.
+
+```text
+┌───────────────────────────────────────────────────────────┐
+│ Ayame     Sistem       RAM · Disk · Baterai        Jam    │
+│                         Kutipan                           │
+├─────────────────────────────────────────┬─────────────────┤
+│                                         │ Sonora          │
+│ Zsh / Codex                             │ Sampul dan lagu │
+│                                         │ Lirik / Spektrum│
+│                                         │ Cari · Playlist │
+└─────────────────────────────────────────┴─────────────────┘
+```
+
+## Kalender GitHub di Pinfetch
+
+Setiap tab baru menampilkan info sistem. Tekan `Ctrl+b`, lepas, lalu tekan `g` kecil untuk melihat kalender kontribusi di sebelah GIF Ayame. Ulangi untuk kembali ke info sistem. Pilihan hanya berlaku di tab itu dan tinggi panel tetap 10 baris pada ukuran terminal normal.
+
+Untuk memakai kalender, pasang GitHub CLI (`gh`) dan jalankan `gh auth login` untuk GitHub.com. Kalender mengikuti akun yang aktif di `gh`. Satu kolom mewakili satu minggu. Di terminal lebar, grafik mencakup 12 bulan. Saat ruang menyempit, Pinfetch menampilkan minggu terbaru dan menghitung total untuk rentang yang terlihat.
+
+Pinfetch hanya meminta data saat kalender tampil. Semua tab memakai cache lokal `~/.cache/pinfetch/github.json` selama satu jam. Jika koneksi gagal, kalender memakai data terakhir dan mencoba lagi setelah lima menit.
+
+## Kalau panel belum muncul
+
+- **Pinfetch** · Jalankan `~/.local/bin/pinfetch doctor` di Ghostty. Cek apakah `kitten` dan `fastfetch` ada di `PATH`. Dari tab Ghostty di luar tmux, `~/.local/bin/pinfetch ghostty` memulai sesi secara manual.
+
+Folder `runtime/` menyertakan salinan [kitty-pinfetch](https://github.com/Napoleonnnnn/kitty-pinfetch) yang dipakai di laptop ini beserta [lisensi MIT](runtime/LICENSE). Versi ini memuat `ghostty.tmux.conf` saat membuat sesi. Seluruh kode panel tersedia dari satu clone.

@@ -32,9 +32,9 @@ class RestoreTests(unittest.TestCase):
         rc = self.home / ".zshrc"
         rc.write_text("alias test_local='true'\n")
         rc.chmod(0o600)
-        result = self.install()
+        result = self.install("--all")
         self.assertEqual(result.returncode, 0, result.stdout)
-        for name in ("latar", "pinfetch", "spotify-panel", "nonton", "web", "wa"):
+        for name in ("catur", "kota", "latar", "pinfetch", "spotify-panel", "nonton", "web", "wa"):
             self.assertTrue(os.access(self.bin / name, os.X_OK), name)
         self.assertEqual(rc.stat().st_mode & 0o777, 0o600)
         self.assertEqual(rc.read_text().count("test_local"), 1)
@@ -43,7 +43,7 @@ class RestoreTests(unittest.TestCase):
             subprocess.run(["zsh", "-fc",
                             'source "$HOME/.zshrc"; whence -p pinfetch nonton web wa; whence fv'],
                            env=self.env, check=True, stdout=subprocess.PIPE)
-        for name in ("wa", "web", "nonton"):
+        for name in ("wa", "web", "nonton", "catur"):
             subprocess.run([self.bin / name, "--help"], env=self.env, check=True,
                            stdout=subprocess.PIPE)
         if platform.system() == "Linux" and platform.machine() == "x86_64":
@@ -63,7 +63,7 @@ class RestoreTests(unittest.TestCase):
             path.write_text("# keep me\n")
         changed = self.bin / "nonton"
         changed.write_text("original script\n")
-        result = self.install()
+        result = self.install("--all")
         self.assertEqual(result.returncode, 0, result.stdout)
         for path in (latar, conf, cache):
             self.assertEqual(path.read_text(), "# keep me\n")
@@ -81,7 +81,7 @@ class RestoreTests(unittest.TestCase):
         self.assertFalse((self.home / ".config/pinfetch/cuaca.json").exists())
         self.assertFalse((self.bin / "wa").exists())
         self.assertEqual((self.home / ".config/ghostty/auto/latar.ghostty").read_bytes(),
-                         (ROOT / "ghostty/auto/latar.ghostty").read_bytes())
+                         (ROOT / "terminal/ghostty/config/auto/latar.ghostty").read_bytes())
         self.assertFalse((self.home / ".local/share/jelajah").exists())
 
     def test_shortcut_guide(self):
@@ -98,9 +98,48 @@ class RestoreTests(unittest.TestCase):
                                            env=self.env, text=True)
         rows = lookup().splitlines()
         self.assertEqual({line.split()[0] for line in rows},
-                         {"Panel", "Kota", "Sonora", "Nonton", "Web", "Firefox",
+                         {"Panel", "Catur", "Kota", "Sonora", "Nonton", "Web", "Firefox",
                           "WhatsApp", "tmux", "Ghostty"})
         self.assertIn("Ctrl+B → e", lookup("EMOJI", "whatsapp"))
         self.assertIn("subtitle", lookup("nonton", "subtitle"))
         self.assertIn("QR", lookup("qr"))
         self.assertEqual(lookup("tidak-ada-tombol-ini"), "")
+
+    def test_preview_and_listing_do_not_install(self):
+        for args in ((), ("--list",), ("--dry-run", "--only", "catur", "web")):
+            result = self.install(*args)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertIn("catur", result.stdout)
+            self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_independent_modules(self):
+        for name, command in (("kota", "kota"), ("ghostty", "latar"),
+                              ("sonora", "spotify-panel"), ("pintasan", "pintasan"),
+                              ("pinfetch", "pinfetch")):
+            with self.subTest(name=name):
+                home = self.home / name
+                result = self.install("--only", name, "--home", home)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertEqual([f.name for f in (home / ".local/bin").iterdir()], [command])
+                self.assertEqual((home / ".zshrc").exists(), name == "pinfetch")
+                self.assertEqual((home / ".config/ghostty").exists(), name == "ghostty")
+                self.assertEqual((home / ".config/pinfetch/city.py").exists(), name == "kota")
+
+    def test_select_several_and_preserve_chess_profile(self):
+        result = self.install("--only", "catur", "pintasan", "--only", "kota")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertFalse((self.home / ".zshrc").exists())
+        self.assertEqual({f.name for f in self.bin.iterdir()}, {"catur", "pintasan", "kota"})
+        bots = subprocess.check_output([self.bin / "catur", "bot", "--list"], env=self.env)
+        for name in ("stockfish", "glaurung", "toga", "ethereal"):
+            self.assertIn(name.encode(), bots)
+            self.assertTrue(os.access(self.home / ".local/share/catur/bot" / name, os.X_OK))
+        profile = self.home / ".config/chess-tui"
+        self.assertEqual({f.name for f in profile.iterdir()}, {"config.toml", "skins.json"})
+        for filename in ("config.toml", "skins.json", "resume_bot.json"):
+            (profile / filename).write_text("preserve")
+        result = self.install("--only", "catur")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        for path in profile.iterdir():
+            self.assertEqual(path.read_text(), "preserve")
+        self.assertFalse((self.home / ".local/state/backup").exists())

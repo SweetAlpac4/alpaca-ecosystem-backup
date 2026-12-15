@@ -1,6 +1,5 @@
 __pycache__/
 *.py[cod]
-/config/cuaca.json
 
 # Local state, accounts and recordings never belong in a snapshot.
 .env
@@ -32,3 +31,12 @@ wa.lock
 /apps/web/TextSurfer/
 /apps/web/textsurfer
 /apps/nonton/usr/
+
+# Partai, kredensial dan data lokal
+cuaca.json
+resume_*.json
+*.pgn
+/apps/catur/config.toml
+/apps/catur/perbaikan-giliran/
+/apps/catur/sebelum-bot/
+/apps/catur/chess-tui-2.9.0/

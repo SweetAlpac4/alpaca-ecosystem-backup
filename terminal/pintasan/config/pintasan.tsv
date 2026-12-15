@@ -45,6 +45,13 @@ Kota	kota kapal	Lihat perahu saat fajar
 Kota	kota bulan	Lihat fase bulan dalam 12 detik
 Kota	kota kembang-api	Lihat pertunjukan kembang api
 Kota	Ctrl+C	Hentikan animasi dan kembali ke prompt kosong
+Catur	catur bot	Pilih lawan offline, waktu, warna dan tingkat kesulitan
+Catur	r	Lanjutkan partai tersimpan di menu Play Bot
+Catur	↑ ↓ ← → dan Enter	Pilih bidak dan tujuan saat giliranmu
+Catur	m	Ketik langkah seperti e4 atau Nf3, Esc untuk kembali
+Catur	s	Ganti tema bidak
+Catur	? / q	Bantuan atau keluar
+Catur	catur replay	Buka kembali arsip terakhir dari Chess.com
 Nonton	nonton	Cari judul video di Downloads dan Videos
 Nonton	nonton FILE	Putar satu video langsung dengan mpv
 Nonton	nonton FOLDER	Cari video di folder pilihan

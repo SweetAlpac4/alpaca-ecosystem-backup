@@ -1,0 +1,29 @@
+#!/usr/bin/python3
+"""Jalankan kota tanpa sesi Pinfetch."""
+import argparse
+import runpy
+import sys
+import termios
+import tty
+from pathlib import Path
+
+base = Path.home() / ".config/pinfetch"
+sys.path.insert(0, str(base))
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("mode", nargs="?", default="auto",
+                    choices="auto pagi siang sore malam siklus demo kapal bulan hujan badai kembang-api cuaca".split())
+mode = parser.parse_args().mode
+if mode == "cuaca":
+    runpy.run_path(str(base / "city_weather.py"), run_name="__main__")
+elif sys.stdin.isatty() and sys.stdout.isatty():
+    import city
+    original = termios.tcgetattr(0)
+    try:
+        tty.setcbreak(0)
+        city.run(mode)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        termios.tcsetattr(0, termios.TCSAFLUSH, original)
+else:
+    parser.error("Buka kota di terminal interaktif.")

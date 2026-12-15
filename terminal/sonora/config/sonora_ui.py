@@ -9,7 +9,10 @@ import unicodedata
 from urllib.parse import unquote, urlsplit
 
 from wcwidth import wcwidth, wcswidth
-from pinfetch import image
+try:
+    from pinfetch import image
+except ImportError:
+    image = None  # Standalone Sonora can run without the Pinfetch artwork helper.
 
 
 def clean(text):
@@ -75,7 +78,7 @@ class Cover:
         self.image_id = 1 + secrets.randbelow(2**32 - 1) if os.getenv("TMUX") else None
 
     def update(self, request):
-        if request == self.key:
+        if image is None or request == self.key:
             return
         if self.visible and self.image_id:
             image.clear(self.image_id)

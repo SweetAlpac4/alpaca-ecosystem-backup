@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "config"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "terminal/kota/config"))
 import city
 import city_sky
 import city_weather
