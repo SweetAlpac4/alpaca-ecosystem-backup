@@ -1,5 +1,7 @@
 # Pinfetch
 
+[kitty-pinfetch](https://github.com/Napoleonnnnn/kitty-pinfetch) adalah proyek kolaborasi [SweetAlpac4](https://github.com/SweetAlpac4) dan [Napoleonnnnn](https://github.com/Napoleonnnnn). Versi di sini mengintegrasikan panel dengan Ghostty, tmux dan Zsh. Kode panel ada di [runtime/](runtime/) bersama [lisensi MIT kontributor Pinfetch](runtime/LICENSE).
+
 `./restore.py --only pinfetch` memasang panel atas, runtime, GIF dan konfigurasi tmux. Pemasang menambahkan blok startup ke `~/.zshrc` sambil mempertahankan konfigurasi pengguna. Buka tab baru di Ghostty dengan Zsh. Lihat [kebutuhan sistem](../../REQUIREMENTS.md#pinfetch).
 
 Untuk menambahkan panel kanan, jalankan `./restore.py --only sonora`. Tema, kota dan bantuan F1 dapat dipasang terpisah. Perintah `./restore.py --only terminal` memulihkan kelima modul sekaligus.
@@ -36,6 +38,4 @@ Pinfetch hanya meminta data saat kalender tampil. Semua tab memakai cache lokal 
 
 ## Kalau panel belum muncul
 
-- **Pinfetch** · Jalankan `~/.local/bin/pinfetch doctor` di Ghostty. Cek apakah `kitten` dan `fastfetch` ada di `PATH`. Dari tab Ghostty di luar tmux, `~/.local/bin/pinfetch ghostty` memulai sesi secara manual.
-
-Folder `runtime/` menyertakan salinan [kitty-pinfetch](https://github.com/Napoleonnnnn/kitty-pinfetch) yang dipakai di laptop ini beserta [lisensi MIT](runtime/LICENSE). Versi ini memuat `ghostty.tmux.conf` saat membuat sesi. Seluruh kode panel tersedia dari satu clone.
+Jalankan `~/.local/bin/pinfetch doctor` di Ghostty. Cek apakah `kitten` dan `fastfetch` ada di `PATH`. Dari tab Ghostty di luar tmux, `~/.local/bin/pinfetch ghostty` memulai sesi secara manual dan memuat `ghostty.tmux.conf`.

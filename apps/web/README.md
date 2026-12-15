@@ -31,7 +31,7 @@ web --version
 
 Pemulihan ini berjalan offline. Skrip memasang berkas di `~/.local/share/jelajah`, membuat pintasan `~/.local/bin/web`, serta menyimpan berkas lama yang berubah di `~/.local/state/backup/before-restore-web-*/`. Opsi `--home DIREKTORI` dapat digunakan untuk menguji di direktori terpisah. Instalasi ulang mempertahankan binary hasil build lokal dan paket Node yang terpasang.
 
-Paket privat `textsurfer-linux-x86_64.xz` dibuat di Ubuntu 26.04 untuk Linux x86_64 dengan glibc 2.43. Skrip memeriksa SHA-256 hasil ekstraksi dan menjalankan `--version` sebelum memasangnya. Jika paket tidak cocok dengan laptop baru, bangun dari sumber menggunakan perintah berikut.
+Paket bawaan `textsurfer-linux-x86_64.xz` dibuat di Ubuntu 26.04 untuk Linux x86_64 dengan glibc 2.43. Skrip memeriksa SHA-256 hasil ekstraksi dan menjalankan `--version` sebelum memasangnya. Jika paket tidak cocok dengan laptop baru, bangun dari sumber menggunakan perintah berikut.
 
 ```sh
 python3 apps/web/install.py --build

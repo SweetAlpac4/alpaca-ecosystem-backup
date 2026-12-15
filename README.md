@@ -1,16 +1,24 @@
-# Backup terminal Linux
+# Alpaca Ecosystem Backup
 
-Pulihkan terminal dan aplikasi di laptop baru dengan memilih dari **10 modul**. Setiap modul bisa dipasang sendiri atau ditambahkan belakangan. Modul yang dilewati tetap seperti semula, termasuk jika sudah terpasang.
+Ini setup terminal Linux yang kupakai sehari-hari. Di Ghostty, Pinfetch menampilkan info sistem di atas, Sonora memutar musik di kanan, dan kota kecil muncul saat prompt di kiri menganggur. Ada kucing di ketiga panel.
 
-[Persiapan per modul](REQUIREMENTS.md) · [Contoh sesi Ghostty](terminal/pinfetch/) · [Panduan Mayrell Codex](apps/mayrell/) · [Demo Kota](docs/kota.gif)
+Saat pindah laptop, pilih sendiri dari **10 modul**. Kamu bisa mengambil animasi Kota saja, memasang semua panel, atau membawa aplikasi tertentu. Modul yang dilewati tetap seperti semula.
+
+[Isi backup](#isi-backup) · [Kebutuhan sistem](REQUIREMENTS.md) · [Pintasan](#pintasan-di-ghostty) · [Unduh sebagian](#unduh-sebagian-repo) · [Lisensi dan kredit](#lisensi-dan-kredit)
+
+![Demo Kota di terminal dengan perahu, kereta, kucing dan perubahan cuaca](docs/kota.gif)
+
+*Jalankan `kota demo` untuk melihat satu hari di teluk dalam 36 detik.*
+
+**Pinfetch** adalah proyek kolaborasi [SweetAlpac4](https://github.com/SweetAlpac4) dan [Napoleonnnnn](https://github.com/Napoleonnnnn). Kode asalnya ada di [Napoleonnnnn/kitty-pinfetch](https://github.com/Napoleonnnnn/kitty-pinfetch). Backup ini menyertakan [versi yang terintegrasi dengan Ghostty, tmux dan Zsh](terminal/pinfetch/).
 
 ## Pindah laptop
 
-Siapkan Git dan Python 3.11+ di Linux. Jalankan sebagai pengguna biasa dengan akses ke repo ini. Untuk paket biner, cek [arsitektur dan versi pustaka yang dibutuhkan](REQUIREMENTS.md) sebelum pindah.
+Siapkan **Git dan Python 3.11+** di Linux. Jalankan sebagai pengguna biasa. Setup ini diuji di Ubuntu 26.04 x86-64. Beberapa modul membawa program siap pakai untuk arsitektur dan versi pustaka tertentu. Cek [kebutuhan modul pilihanmu](REQUIREMENTS.md) sebelum memasang.
 
 ```sh
-git clone https://github.com/SweetAlpac4/backup.git
-cd backup
+git clone https://github.com/SweetAlpac4/alpaca-ecosystem-backup.git
+cd alpaca-ecosystem-backup
 ./restore.py --pick
 ```
 
@@ -22,26 +30,40 @@ Di terminal interaktif, `./restore.py` langsung membuka menu. Gunakan `./restore
 
 Setelah pemasangan, buka tab baru. Jika perintah belum dikenali, jalankan `export PATH="$HOME/.local/bin:$PATH"` dan tambahkan baris itu ke `~/.zshrc` atau `~/.bashrc`. Pinfetch sudah mengaturnya untuk Zsh.
 
-## Pilih yang ingin dibawa
+## Isi backup
+
+Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–10. Klik nama modul untuk petunjuk pemasangan, pengaturan, dan pemakaian.
 
 | No. | Modul | Isi | Coba setelah pemasangan |
 |---|---|---|---|
-| 1 | [ghostty](terminal/ghostty/) | Tema Rosé Pine Moon, konfigurasi Ghostty dan pola latar | `latar status` |
+| 1 | [ghostty](terminal/ghostty/) | Tema Rosé Pine Moon dan latar Seigaiha, Kontur atau polos | `latar status` |
 | 2 | [pinfetch](terminal/pinfetch/) | Panel atas dengan si belang, info sistem, kalender GitHub, tmux dan startup Zsh | `pinfetch doctor` |
-| 3 | [kota](terminal/kota/) | Animasi kota dan cuaca opsional | `kota demo` |
-| 4 | [sonora](terminal/sonora/) | Panel musik, si oren, lirik dan spektrum | `spotify-panel` |
-| 5 | [pintasan](terminal/pintasan/) | Pencarian pintasan dan bantuan F1 | `pintasan catur` |
-| 6 | [catur](apps/catur/) | Chess TUI, empat bot luring, tema dan replay | `catur bot acak` |
+| 3 | [kota](terminal/kota/) | Animasi kota tepi teluk mengikuti jam lokal, fase bulan dan cuaca opsional | `kota demo` |
+| 4 | [sonora](terminal/sonora/) | Panel musik dengan si oren, pencarian, playlist, sampul, lirik dan spektrum | `spotify-panel` |
+| 5 | [pintasan](terminal/pintasan/) | Katalog perintah yang bisa dicari dan bantuan F1 di tmux | `pintasan catur` |
+| 6 | [catur](apps/catur/) | Chess TUI, empat bot luring, Lichess, PGN dan tayangan ulang partai | `catur bot acak` |
 | 7 | [mayrell](apps/mayrell/) | Patch tampilan, tema dan maskot untuk TUI Codex CLI 0.177.4 | `codex` setelah [aktivasi](apps/mayrell/#bangun-dan-aktifkan) |
-| 8 | [nonton](apps/nonton/) | Pemutar video mpv | `nonton ~/Videos` |
+| 8 | [nonton](apps/nonton/) | Pemutar video mpv di panel, mode ASCII atau jendela terpisah | `nonton ~/Videos` |
 | 9 | [web](apps/web/) | Browser teks TextSurfer dan opsi Firefox | `web --version` |
 | 10 | [wa](apps/wa/) | WhatsApp lewat Send-rs dan pemilih emoji | `wa --mock` |
 
-Grup `terminal` berisi modul 1–5. Grup `apps` berisi modul 6–10.
+**Mayrell untuk Codex CLI** mengubah tampilan terminal bawaan Codex. Installer menyalin kit ke `~/.local/share/codex-mayrell/` dan membiarkan instalasi Codex saat ini tetap berjalan. Ikuti [panduan kompilasi, aktivasi dan rollback](apps/mayrell/#bangun-dan-aktifkan) untuk memakainya.
 
-**Integrasi opsional.** Kota, Sonora, dan Pintasan punya perintah sendiri. Tambahkan Pinfetch untuk membuat Kota muncul saat shell diam, menampilkan sampul dan panel musik otomatis, serta membuka bantuan dengan F1. Pinfetch bisa memakai tema Ghostty yang sudah ada.
+## Pintasan di Ghostty
 
-**Mayrell Codex.** Installer menyalin kit ke `~/.local/share/codex-mayrell/` dan membiarkan instalasi Codex saat ini tetap berjalan. Ikuti [panduan kompilasi dan aktivasi](apps/mayrell/#bangun-dan-aktifkan) untuk memakai tampilannya.
+Untuk [sesi tiga panel](terminal/pinfetch/#contoh-sesi-lengkap), siapkan [dependensi terminal](REQUIREMENTS.md#pinfetch), pasang `./restore.py --only terminal` dan buka tab Ghostty baru. Pinfetch memulai tmux di Zsh. Kota, Sonora dan Pintasan juga bisa dijalankan sendiri dengan perintah di tabel.
+
+| Lokasi | Tindakan | Hasil |
+|---|---|---|
+| Panel atas | Klik kucing putih belang tiga | Si belang menepi kalau menutupi informasi. |
+| Shell kiri | Biarkan prompt kosong 60 detik | Kota muncul. Ketik untuk kembali tanpa kehilangan huruf pertama. |
+| Shell kiri | `fv` | Sembunyikan atau tampilkan panel atas. |
+| Panel kanan | `o`, lalu `/` | Buka Sonora dan cari lagu. Saat Sonora tutup, si oren tidur di atas radio. |
+| Panel kanan | `Spasi`, `l`, `v` | Putar atau jeda, tampilkan lirik, atau lihat spektrum audio. |
+| Semua panel | `Ctrl+b`, lepas, lalu `g` | Ganti info sistem dengan kalender kontribusi GitHub setelah `gh auth login`. |
+| Semua panel | `Ctrl+b`, lepas, lalu `v` | Ganti motif latar Ghostty. |
+| Semua panel | `Ctrl+b`, lepas, lalu `Shift+s` | Tutup atau buka kembali panel Sonora. |
+| Semua panel | `F1` | Cari pintasan dengan kata seperti `lirik`, `emoji` atau `subtitle`. |
 
 ## Pasang langsung lewat perintah
 
@@ -55,7 +77,7 @@ Grup `terminal` berisi modul 1–5. Grup `apps` berisi modul 6–10.
 | Aplikasi saja | `./restore.py --only apps` |
 | Semua kecuali WhatsApp dan Web | `./restore.py --all --exclude wa web` |
 | Seluruh modul | `./restore.py --all` |
-| Simulasi ke folder kosong | `./restore.py --all --home "$(mktemp -d)"` |
+| Uji pemasangan ke folder sementara | `./restore.py --all --home "$(mktemp -d)"` |
 
 Perintah `--only` dan `--all` langsung memasang pilihan. Restore standar berjalan luring setelah berkas modul diunduh. Opsi `--install-deps` mengizinkan Web dan Nonton mengunduh dependensi. Siapkan paket sistem dan aplikasi desktop secara terpisah.
 
@@ -64,8 +86,8 @@ Perintah `--only` dan `--all` langsung memasang pilihan. Restore standar berjala
 Untuk menghemat kuota, gunakan cara ini sebagai pengganti clone penuh. Contoh ini mengambil Web dan Kota saja.
 
 ```sh
-git clone --filter=blob:none --sparse https://github.com/SweetAlpac4/backup.git
-cd backup
+git clone --filter=blob:none --sparse https://github.com/SweetAlpac4/alpaca-ecosystem-backup.git
+cd alpaca-ecosystem-backup
 git sparse-checkout set apps/web terminal/kota
 ./restore.py --only web kota
 ```
@@ -82,3 +104,11 @@ Jalankan `git pull --ff-only` lalu ulangi `./restore.py --pick` atau `./restore.
 - Simpan token, sesi, cache, lokasi cuaca, profil dan cadangan lokal di luar Git.
 
 Untuk menguji instalasi dari clone lengkap, jalankan `python3 -B -m unittest discover -s tests -v`. Pengujian memakai direktori sementara.
+
+## Lisensi dan kredit
+
+[Lisensi MIT](LICENSE) berlaku untuk kode dan dokumentasi asli SweetAlpac4 di repo backup ini. Komponen dan aset pihak ketiga tetap mengikuti ketentuan pemiliknya masing-masing.
+
+- [kitty-pinfetch](https://github.com/Napoleonnnnn/kitty-pinfetch) menyertakan [lisensi MIT kontributor Pinfetch](terminal/pinfetch/runtime/LICENSE).
+- Kode Chess TUI mengikuti [GPLv3](apps/catur/LICENSE). Bagian patch Mayrell yang berasal dari Codex mengikuti [Apache 2.0](apps/mayrell/patches/CODEX-LICENSE).
+- Lihat [sumber dan kredit pihak ketiga](THIRD_PARTY.md) untuk GIF dari Tenor, paket Ubuntu, TextSurfer, Send-rs dan komponen lainnya. Lisensi MIT backup ini tidak mencakup GIF pihak ketiga.

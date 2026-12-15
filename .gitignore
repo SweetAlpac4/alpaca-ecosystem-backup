@@ -4,6 +4,18 @@ __pycache__/
 # Local state, accounts and recordings never belong in a snapshot.
 .env
 .env.*
+.ssh/
+.codex/
+.codex-*/
+.git-credentials
+.netrc
+.npmrc
+gh/hosts.yml
+auth.json
+credentials.json
+token.json
+*.p12
+*.pfx
 .zshrc
 *.log
 *.sqlite*

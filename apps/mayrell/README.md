@@ -14,6 +14,8 @@ sha256sum -c tests/assets.sha256
 
 Kit berisi patch sumber, tema, aset maskot dan skrip build, uji, aktivasi, serta rollback. Pemulihan berkas berjalan luring. Kompilasi menggunakan source dan dependensi Codex dari luar repo. Biner hasil build, konfigurasi pribadi, akun dan riwayat dibuat atau disimpan di laptop masing-masing.
 
+Patch mengubah antarmuka terminal [OpenAI Codex 0.177.4](https://github.com/openai/codex/tree/rust-v0.177.4). Bagian kode yang berasal dari Codex mengikuti [Apache License 2.0](patches/CODEX-LICENSE) dan [pemberitahuan hak cipta Codex](patches/CODEX-NOTICE).
+
 ## Bangun dan aktifkan
 
 Gunakan Linux x86-64 dengan instalasi standalone Codex CLI **0.177.4**. Pemasang mengharapkan `~/.local/bin/codex` sebagai symlink ke biner resmi, dengan paket versi aktif di `~/.codex/packages/standalone/current`. Cek versi sebelum membangun.

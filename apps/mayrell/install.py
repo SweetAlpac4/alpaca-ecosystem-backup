@@ -18,6 +18,8 @@ FILES = (
     "assets/mayrell/pet.json",
     "assets/mayrell/spritesheet.webp",
     "patches/0.177.4.patch",
+    "patches/CODEX-LICENSE",
+    "patches/CODEX-NOTICE",
     "scripts/assets.py",
     "scripts/build.sh",
     "scripts/manage.py",
