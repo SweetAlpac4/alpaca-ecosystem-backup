@@ -1,0 +1,15 @@
+#!/bin/sh
+# No CLI argument rewriting or environment overrides.
+set -eu
+root=$(dirname "$(readlink -f "$0")")
+stock=$HOME/.codex/packages/standalone/current/bin/codex
+if [ -t 0 ] && [ -t 1 ] && [ -x "$root/active/bin/codex" ] &&
+   [ -r "$root/active/upstream" ] &&
+   [ "$(readlink -f "$stock")" = "$(cat "$root/active/upstream")" ]; then
+    case "${1-}" in
+        update|doctor|app-server|exec|exec-server|review|sandbox|login|logout|plugin|mcp|remote-control|completion|features|debug|queue|archive|delete|unarchive|migrate-*|help|--help|-h|--version|-V)
+            exec "$stock" "$@" ;;
+    esac
+    exec "$root/active/bin/codex" "$@"
+fi
+exec "$stock" "$@"

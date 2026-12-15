@@ -5,7 +5,7 @@
 ## Dasar
 
 - Gunakan Git untuk mengambil repo dan Python sistem 3.11+ untuk seluruh koleksi. Catur memakai `tomllib`, `curses` dan `lzma` dari pustaka standar Python.
-- Jalankan `./restore.py` sebagai pengguna biasa. Tambahkan `~/.local/bin` ke PATH. Contoh `sudo apt install` di bawah hanya untuk menyiapkan sistem.
+- Gunakan `./restore.py --pick --dry-run` untuk melihat pilihan di laptop baru. Jalankan installer sebagai pengguna biasa dan tambahkan `~/.local/bin` ke PATH. Contoh `sudo apt install` di bawah hanya untuk menyiapkan sistem.
 - Tidak perlu virtualenv atau pip untuk restore standar. Modul Sonora menggunakan paket Python dari distro. Akses jaringan diperlukan saat clone, saat memasang dependensi yang belum ada dan untuk layanan daring.
 
 ```sh
@@ -22,6 +22,18 @@ sudo apt install libasound2t64 libgcc-s1 libstdc++6
 ./restore.py --only catur
 catur bot --list
 ```
+
+## Mayrell Codex
+
+Pemulihan [kit Mayrell Codex](apps/mayrell/) berjalan luring dengan Python sistem. Untuk mengaktifkan tampilannya, gunakan instalasi standalone Codex CLI 0.177.4 dan source tag `rust-v0.177.4`. Kompilasi Linux x86-64 memerlukan toolchain Rust sesuai tag, pustaka pengembangan sistem dan cache Cargo atau jaringan. Python 3.11+, Git dan tmux dipakai untuk persiapan, pengelolaan konfigurasi dan pengujian.
+
+```sh
+./restore.py --only mayrell
+cd ~/.local/share/codex-mayrell
+sha256sum -c tests/assets.sha256
+```
+
+Lihat [langkah kompilasi dan aktivasi](apps/mayrell/#bangun-dan-aktifkan) untuk daftar dependensi dan cara kembali ke Codex resmi.
 
 ## Nonton
 
@@ -88,7 +100,7 @@ pintasan catur
 Gunakan sesi desktop dengan D-Bus, Flatpak dan [Sonora](terminal/sonora/) yang sudah terhubung ke Spotify. Versi yang diuji adalah 0.53.0. Spektrum menggunakan PipeWire dan NumPy. Sampul album menggunakan modul gambar Pinfetch.
 
 ```sh
-sudo apt install flatpak pipewire-bin python3-gi python3-wcwidth python3-numpy
+sudo apt install flatpak util-linux pipewire-bin python3-gi python3-wcwidth python3-numpy
 flatpak install --user https://sonorahq.github.io/sonora/sonora.flatpakref
 ./restore.py --only sonora
 spotify-panel

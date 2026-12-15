@@ -1,13 +1,12 @@
 """Exercise the checkout as a new laptop without network or personal accounts."""
 import os
-from pathlib import Path
 import platform
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,10 +20,10 @@ class RestoreTests(unittest.TestCase):
         self.bin = self.home / ".local/bin"
         self.env = {"HOME": str(self.home), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
 
-    def install(self, *args):
+    def install(self, *args, answers=""):
         return subprocess.run(
             [sys.executable, "-B", ROOT / "restore.py", "--home", self.home, *args],
-            cwd=self.home.parent, env=self.env, text=True,
+            cwd=self.home.parent, env=self.env, text=True, input=answers, check=False,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
 
@@ -36,6 +35,7 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         for name in ("catur", "kota", "latar", "pinfetch", "spotify-panel", "nonton", "web", "wa"):
             self.assertTrue(os.access(self.bin / name, os.X_OK), name)
+        self.assertTrue((self.home / ".local/share/codex-mayrell/patches/0.177.4.patch").is_file())
         self.assertEqual(rc.stat().st_mode & 0o777, 0o600)
         self.assertEqual(rc.read_text().count("test_local"), 1)
         self.assertIn("test_local", next(self.home.glob(".local/state/backup/*/.zshrc")).read_text())
@@ -73,6 +73,78 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(rc.read_text().count("# >>> kitty-pinfetch >>>"), 1)
         self.assertEqual(rc.read_text().count('bin/pinfetch" ghostty'), 1)
         self.assertEqual(len(list(self.home.glob(".local/state/backup/*"))), 2)
+
+    def test_only_mayrell(self):
+        result = self.install("--only", "mayrell")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        kit = self.home / ".local/share/codex-mayrell"
+        self.assertTrue(os.access(kit / "launch", os.X_OK))
+        self.assertTrue(os.access(kit / "rollback", os.X_OK))
+        subprocess.run(["sha256sum", "-c", "tests/assets.sha256"], cwd=kit,
+                       check=True, stdout=subprocess.PIPE)
+        self.assertTrue((kit / "patches/0.177.4.patch").is_file())
+        for path in (self.bin, self.home / ".zshrc", self.home / ".codex", kit / "backup", kit / "active"):
+            self.assertFalse(path.exists(), path)
+
+        # Restoring the kit again must leave local build state in place.
+        (kit / "releases").mkdir()
+        (kit / "releases/build-marker").write_text("preserve")
+        (kit / "assets/tui.toml").write_text("local theme")
+        result = self.install("--only", "mayrell")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual((kit / "releases/build-marker").read_text(), "preserve")
+        saved = next(self.home.glob(".local/state/backup/*/.local/share/codex-mayrell/assets/tui.toml"))
+        self.assertEqual(saved.read_text(), "local theme")
+        self.assertEqual((kit / "assets/tui.toml").read_bytes(),
+                         (ROOT / "apps/mayrell/assets/tui.toml").read_bytes())
+
+    def test_mayrell_activation_and_rollback(self):
+        import hashlib
+        import tomllib
+
+        result = self.install("--only", "mayrell")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        kit = self.home / ".local/share/codex-mayrell"
+        profile = self.home / ".codex"
+        stock = profile / "packages/standalone/current/bin/codex"
+        patched = kit / "active/bin/codex"
+        for binary, label in ((stock, "stock"), (patched, "patched")):
+            binary.parent.mkdir(parents=True)
+            binary.write_text(f"#!/bin/sh\necho {label}\n")
+            binary.chmod(0o755)
+        self.bin.mkdir(parents=True)
+        codex = self.bin / "codex"
+        codex.symlink_to(stock)
+        (kit / "active/upstream").write_text(f"{stock}\n")
+        (kit / "active/tested.sha256").write_text(hashlib.sha256(patched.read_bytes()).hexdigest())
+        (profile / "auth.json").write_text("fixture")
+        other_profile = self.home / ".codex-plus"
+        other_profile.mkdir()
+        existing_config = other_profile / "config.toml"
+        existing_config.write_text('model = "existing"')
+
+        subprocess.run([sys.executable, kit / "scripts/manage.py", "install"], env=self.env, check=True,
+                       stdout=subprocess.PIPE)
+        config = profile / "config.toml"
+        self.assertEqual(tomllib.loads(config.read_text())["tui"]["theme"], "mayrell")
+        self.assertEqual(codex.resolve(), kit / "launch")
+        self.assertEqual(subprocess.check_output([codex, "app-server"], env=self.env, text=True), "stock\n")
+        if shutil.which("script", path=self.env["PATH"]):
+            import shlex
+
+            cmd = ["script", "-qec", shlex.quote(str(codex)), "/dev/null"]
+            self.assertEqual(subprocess.check_output(cmd, env=self.env, text=True).strip(), "patched")
+            (kit / "active/upstream").write_text("moved")
+            self.assertEqual(subprocess.check_output(cmd, env=self.env, text=True).strip(), "stock")
+        with existing_config.open("a") as file:
+            file.write('theme_extra = "local"\n')
+        subprocess.run([kit / "rollback"], env=self.env, check=True, stdout=subprocess.PIPE)
+        self.assertEqual(codex.readlink(), stock)
+        self.assertFalse(config.exists())
+        self.assertFalse((profile / "pets/mayrell").is_symlink())
+        self.assertEqual((profile / "auth.json").read_text(), "fixture")
+        self.assertEqual(tomllib.loads(existing_config.read_text()),
+                         {"model": "existing", "tui": {"theme_extra": "local"}})
 
     def test_only_terminal(self):
         result = self.install("--only", "terminal")
@@ -112,6 +184,64 @@ class RestoreTests(unittest.TestCase):
             self.assertIn("catur", result.stdout)
             self.assertEqual(list(self.home.iterdir()), [])
 
+    def test_picker_checks_whole_selection_and_requires_confirmation(self):
+        for answers in ("", "\n", "semua\n", "2 4\nn\n", "1 typo\n\n", "0 11\n\n"):
+            result = self.install("--pick", answers=answers)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(list(self.home.iterdir()), [])
+        preview = self.install("--pick", "--dry-run", answers="terminal web\n")
+        self.assertEqual(preview.returncode, 0, preview.stdout)
+        self.assertIn("--only ghostty pinfetch kota sonora pintasan web", preview.stdout)
+        self.assertNotIn("Pasang pilihan ini?", preview.stdout)
+        self.assertEqual(list(self.home.iterdir()), [])
+        result = self.install("--pick", answers="typo\n3, 5 mayrell 3\nya\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("--only kota pintasan mayrell", result.stdout)
+        self.assertEqual({p.name for p in self.bin.iterdir()}, {"kota", "pintasan"})
+        self.assertTrue((self.home / ".local/share/codex-mayrell/launch").exists())
+        self.assertFalse((self.home / ".zshrc").exists())
+
+    def test_excluded_modules_are_untouched(self):
+        for options in (("--exclude", "wa"), ("--only", "terminal", "--exclude", "terminal"),
+                        ("--all", "--exclude", "unknown")):
+            result = self.install(*options)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertEqual(list(self.home.iterdir()), [])
+        keep = [self.home / ".zshrc", self.bin / "spotify-panel",
+                self.home / ".config/pinfetch/sonora_ui.py",
+                self.home / ".config/pinfetch/config", self.bin / "web"]
+        for path in keep:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("unchanged")
+        result = self.install("--all", "--exclude", "apps", "sonora", "pinfetch")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual({p.name for p in self.bin.iterdir()},
+                         {"latar", "kota", "pintasan", "spotify-panel", "web"})
+        for path in keep:
+            self.assertEqual(path.read_text(), "unchanged")
+        self.assertFalse((self.home / ".local/share").exists())
+        self.assertFalse((self.home / ".local/state").exists())
+
+    def test_pinfetch_update_keeps_preferences_and_other_launchers(self):
+        result = self.install("--only", "pinfetch", "kota")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        config = self.home / ".config/pinfetch/config"
+        boxes = config.with_name("boxes.conf")
+        config.write_text("cat = no\nnote_text = keep this\n")
+        boxes.write_text("[Local]\ntext = this too\n")
+        launcher = self.bin / "pinfetch"
+        launcher.unlink()
+        launcher.symlink_to("kota")
+        other = (self.bin / "kota").read_bytes()
+        result = self.install("--only", "pinfetch")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(config.read_text(), "cat = no\nnote_text = keep this\n")
+        self.assertEqual(boxes.read_text(), "[Local]\ntext = this too\n")
+        self.assertEqual((self.bin / "kota").read_bytes(), other)
+        self.assertFalse(launcher.is_symlink())
+        saved = next(self.home.glob(".local/state/backup/*/.local/bin/pinfetch"))
+        self.assertEqual(saved.readlink(), Path("kota"))
+
     def test_independent_modules(self):
         for name, command in (("kota", "kota"), ("ghostty", "latar"),
                               ("sonora", "spotify-panel"), ("pintasan", "pintasan"),
@@ -124,6 +254,21 @@ class RestoreTests(unittest.TestCase):
                 self.assertEqual((home / ".zshrc").exists(), name == "pinfetch")
                 self.assertEqual((home / ".config/ghostty").exists(), name == "ghostty")
                 self.assertEqual((home / ".config/pinfetch/city.py").exists(), name == "kota")
+                self.assertEqual((home / ".config/pinfetch/sonora_nap.py").exists(), name == "sonora")
+                self.assertEqual((home / ".local/share/kitty-pinfetch/pinfetch/calico.py").exists(),
+                                 name == "pinfetch")
+
+    def test_independent_applications(self):
+        for name, directory in (("catur", "catur"), ("nonton", "nonton"),
+                                ("wa", "wa-native"), ("web", "jelajah")):
+            with self.subTest(name=name):
+                home = self.home / name
+                result = self.install("--only", name, "--home", home)
+                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertEqual([p.name for p in (home / ".local/bin").iterdir()], [name])
+                self.assertEqual([p.name for p in (home / ".local/share").iterdir()], [directory])
+                self.assertFalse((home / ".config/pinfetch").exists())
+                self.assertFalse((home / ".zshrc").exists())
 
     def test_select_several_and_preserve_chess_profile(self):
         result = self.install("--only", "catur", "pintasan", "--only", "kota")

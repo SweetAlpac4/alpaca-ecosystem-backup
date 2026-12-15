@@ -1,0 +1,1174 @@
+diff --git a/codex-rs/tui/src/app/owned_transcript.rs b/codex-rs/tui/src/app/owned_transcript.rs
+index 0b0805c..a86ea16 100644
+--- a/codex-rs/tui/src/app/owned_transcript.rs
++++ b/codex-rs/tui/src/app/owned_transcript.rs
+@@ -1092,6 +1092,14 @@ impl App {
+                 composer,
+                 MotionMode::from_animations_enabled(self.local_settings.tui.animations),
+             );
++        chat_widget.draw_block_pet(
++            frame.buffer,
++            Rect {
++                width: area.width,
++                ..transcript_area
++            },
++            transcript_width,
++        );
+         bottom.render(bottom_area, frame.buffer);
+         if let (Some(tip), Some(area)) = (completion_tip, completion_tip_area) {
+             tip.render(area, frame.buffer);
+diff --git a/codex-rs/tui/src/bottom_pane/chat_composer.rs b/codex-rs/tui/src/bottom_pane/chat_composer.rs
+index ca166c3..4d74fb2 100644
+--- a/codex-rs/tui/src/bottom_pane/chat_composer.rs
++++ b/codex-rs/tui/src/bottom_pane/chat_composer.rs
+@@ -4948,7 +4948,15 @@ impl ChatComposer {
+             selection.register(status.intersection(buf.area), changed);
+             selection.register(footer_rect.intersection(buf.area), changed);
+         }
+-        let style = user_message_style();
++        let mayrell = self.placeholder_text.as_str() == "Ask Codex to do anything"
++            && self.draft.input_enabled
++            && mask_char.is_none()
++            && crate::mayrell::enabled();
++        let style = if mayrell {
++            Style::default().fg(crate::mayrell::TEXT)
++        } else {
++            user_message_style()
++        };
+         let mut block = Block::default().style(style);
+         // Mark the padding without guessing a fill that could hide the terminal's cursor.
+         if style.bg.is_none() && !textarea_rect.is_empty() {
+@@ -4959,6 +4967,17 @@ impl ChatComposer {
+                     .border_style(gray);
+             }
+         }
++        if mayrell && composer_rect.width >= 20 && composer_rect.height >= 3 {
++            block = block
++                .borders(Borders::ALL)
++                .border_type(ratatui::widgets::BorderType::Rounded)
++                .border_style(if options.unfocused {
++                    crate::mayrell::MUTED
++                } else {
++                    crate::mayrell::IRIS
++                })
++                .title(" Pesan ".fg(crate::mayrell::CREAM));
++        }
+         block.render(composer_rect, buf);
+         if let Some(previews) = options.image_previews {
+             previews.render(
+@@ -5000,6 +5019,8 @@ impl ChatComposer {
+                         .map(EffortIgnition::charge_alpha)
+                         .unwrap_or(1.0);
+                     tier.prompt(charge)
++                } else if mayrell {
++                    "›".fg(crate::mayrell::LEAF).bold()
+                 } else {
+                     "›".bold()
+                 }
+@@ -5068,7 +5089,9 @@ impl ChatComposer {
+             }
+         }
+         if !options.unfocused && (!self.draft.input_enabled || textarea_is_empty) {
+-            let text = if self.draft.input_enabled {
++            let text = if mayrell {
++                "Tulis pesan atau / untuk perintah".to_string()
++            } else if self.draft.input_enabled {
+                 self.placeholder_text.as_str().to_string()
+             } else {
+                 self.draft
+diff --git a/codex-rs/tui/src/chatwidget/pets.rs b/codex-rs/tui/src/chatwidget/pets.rs
+index d768225..6c9d3ed 100644
+--- a/codex-rs/tui/src/chatwidget/pets.rs
++++ b/codex-rs/tui/src/chatwidget/pets.rs
+@@ -102,8 +102,36 @@ impl ChatWidget {
+             ProgramStatus::Done => Some(PetNotificationKind::Review),
+             ProgramStatus::Error => Some(PetNotificationKind::Failed),
+         };
++        use crate::mayrell_mascot::Pose;
++        let pose = self
++            .ambient_pet
++            .as_ref()
++            .filter(|pet| pet.is_mayrell())
++            .map(|_| {
++                if self.statusline_disconnected {
++                    return Pose::Disconnected;
++                }
++                match kind {
++                    Some(PetNotificationKind::Running) => {
++                        crate::mayrell::task_pose(self.active_activity_cell())
++                    }
++                    Some(PetNotificationKind::Waiting) => Pose::Approval,
++                    Some(PetNotificationKind::Review) => Pose::Done,
++                    Some(PetNotificationKind::Failed) => Pose::Error,
++                    None if self
++                        .status_line_context_used_percent()
++                        .is_some_and(|n| n >= 90) =>
++                    {
++                        Pose::Tired
++                    }
++                    None => Pose::Idle,
++                }
++            });
+         if let Some(pet) = &mut self.ambient_pet {
+             pet.sync_notification(kind);
++            if let Some(pose) = pose {
++                pet.set_mayrell_pose(pose);
++            }
+         }
+     }
+
+@@ -150,6 +178,9 @@ impl ChatWidget {
+             TuiPetAnchor::ScreenBottom => area.bottom(),
+         };
+         let pet = self.ambient_pet.as_ref()?;
++        if pet.is_mayrell() && self.empty_state_animation.borrow().mayrell_visible {
++            return None;
++        }
+         pet.draw_request(area, anchor_bottom_y)
+     }
+
+@@ -164,10 +195,63 @@ impl ChatWidget {
+             .unwrap_or(0)
+     }
+
++    // Only reserve terminal cells in the transcript, never in a popup or input editor.
++    fn block_pet_width(&self, width: u16) -> u16 {
++        if self
++            .ambient_pet
++            .as_ref()
++            .is_some_and(|p| p.is_mayrell() && !p.image_enabled())
++        {
++            match width {
++                96.. => 18,
++                48.. => 12,
++                _ => 0,
++            }
++        } else {
++            0
++        }
++    }
++
++    pub(crate) fn draw_block_pet(
++        &self,
++        buf: &mut ratatui::buffer::Buffer,
++        area: Rect,
++        text_width: u16,
++    ) {
++        let Some(pet) = self.ambient_pet.as_ref() else {
++            return;
++        };
++        let reserved = self.block_pet_width(area.width);
++        if reserved == 0
++            || area.height < 4
++            || text_width.saturating_add(reserved) > area.width
++            || self.empty_state_animation.borrow().mayrell_visible
++            || !self.bottom_pane.no_modal_or_popup_active()
++            || area.intersection(buf.area) != area
++        {
++            return;
++        }
++        let height = if reserved >= 18 && area.height >= 7 {
++            7
++        } else {
++            4
++        };
++        let tile = Rect::new(
++            area.right() - reserved + 2,
++            area.bottom() - height,
++            reserved - 2,
++            height,
++        );
++        if tile.positions().all(|p| buf[p].symbol().trim().is_empty()) {
++            pet.draw_block_pet(buf, tile);
++        }
++    }
++
+     pub(crate) fn history_wrap_width(&self, width: u16) -> u16 {
+         self.local_settings
+             .conversation_width(width)
+             .saturating_sub(self.ambient_pet_wrap_reserved_cols())
++            .saturating_sub(self.block_pet_width(width))
+             .max(1)
+     }
+
+diff --git a/codex-rs/tui/src/empty_state_animation.rs b/codex-rs/tui/src/empty_state_animation.rs
+index 2f2d4a9..b767971 100644
+--- a/codex-rs/tui/src/empty_state_animation.rs
++++ b/codex-rs/tui/src/empty_state_animation.rs
+@@ -43,6 +43,7 @@ pub(crate) enum ComposerState {
+ #[derive(Default)]
+ pub(crate) struct EmptyStateAnimation {
+     eligible: bool,
++    pub(crate) mayrell_visible: bool,
+     spin_elapsed: Duration,
+     last_frame: Option<Instant>,
+     fade_elapsed: Duration,
+@@ -208,6 +209,34 @@ impl EmptyStateAnimation {
+         composer: Option<ComposerState>,
+         motion: MotionMode,
+     ) -> Option<Duration> {
++        self.mayrell_visible = composer == Some(ComposerState::Empty)
++            && available.height >= 4
++            && available.width >= 10
++            && crate::mayrell::enabled();
++        if self.mayrell_visible {
++            if self.replaying {
++                self.spin_elapsed = Duration::ZERO;
++                self.replaying = false;
++            }
++            let now = Instant::now();
++            if let Some(previous) = self.last_frame.replace(now) {
++                self.spin_elapsed += now
++                    .saturating_duration_since(previous)
++                    .min(Duration::from_secs(1));
++            }
++            self.stage = Some(available);
++            let moving = motion != MotionMode::Reduced;
++            crate::mayrell::welcome(
++                buffer,
++                available,
++                if moving {
++                    self.spin_elapsed
++                } else {
++                    Duration::ZERO
++                },
++            );
++            return (moving && available.height >= 4).then_some(crate::mayrell::TICK);
++        }
+         const STAGE_ROWS: u16 = 21;
+         const MIN_STAGE_ROWS: u16 = 14;
+         let width = screen.width.saturating_sub(/*rhs*/ 4).min(MAX_COLUMNS);
+diff --git a/codex-rs/tui/src/history_cell/messages.rs b/codex-rs/tui/src/history_cell/messages.rs
+index 136443d..6c42db5 100644
+--- a/codex-rs/tui/src/history_cell/messages.rs
++++ b/codex-rs/tui/src/history_cell/messages.rs
+@@ -300,7 +300,11 @@ impl HistoryCell for UserHistoryCell {
+                 let marker = if self.is_spoken() {
+                     "› ".red().bold()
+                 } else {
+-                    "› ".bold().dim()
++                    if width >= 24 && crate::mayrell::enabled() {
++                        "  ".into()
++                    } else {
++                        "› ".bold().dim()
++                    }
+                 };
+                 let markdown = if self.uses_markdown() {
+                     crate::markdown::render_markdown_for_viewport(message, wrap_width)
+@@ -328,7 +332,12 @@ impl HistoryCell for UserHistoryCell {
+         if wrapped_images.is_empty() && wrapped_message.is_empty() {
+             return Vec::new();
+         }
+-        let mut lines = vec![HyperlinkLine::new(Line::from("").style(style))];
++        let heading = if width >= 24 && !self.is_spoken() && crate::mayrell::enabled() {
++            Line::from("› Kamu".fg(crate::mayrell::FOAM).bold())
++        } else {
++            Line::from("").style(style)
++        };
++        let mut lines = vec![HyperlinkLine::new(heading)];
+         if !wrapped_images.is_empty() {
+             lines.extend(prefix_hyperlink_lines(
+                 wrapped_images,
+@@ -554,8 +563,17 @@ impl HistoryCell for AgentMessageCell {
+
+     fn display_hyperlink_lines(&self, width: u16) -> Vec<HyperlinkLine> {
+         let mut wrapped = Vec::new();
++        let named = width >= 24
++            && self.is_first_line
++            && !self.lines.is_empty()
++            && crate::mayrell::enabled();
++        if named {
++            wrapped.push(HyperlinkLine::new(Line::from(
++                "✿ Mayrell".fg(crate::mayrell::LEAF).bold(),
++            )));
++        }
+         for (index, line) in self.lines.iter().enumerate() {
+-            let initial_indent = if index == 0 && self.is_first_line {
++            let initial_indent = if index == 0 && self.is_first_line && !named {
+                 "• ".dim().into()
+             } else {
+                 "  ".into()
+@@ -777,7 +795,15 @@ impl AgentMarkdownCell {
+                 if self.spoken_artifacts {
+                     super::spoken_artifacts::annotate_spoken_artifacts(&mut lines, &self.cwd);
+                 }
+-                prefix_hyperlink_lines(lines, "• ".dim(), "  ".into())
++                if width >= 24 && !lines.is_empty() && crate::mayrell::enabled() {
++                    let mut labelled = vec![HyperlinkLine::new(Line::from(
++                        "✿ Mayrell".fg(crate::mayrell::LEAF).bold(),
++                    ))];
++                    labelled.extend(prefix_hyperlink_lines(lines, "  ".into(), "  ".into()));
++                    labelled
++                } else {
++                    prefix_hyperlink_lines(lines, "• ".dim(), "  ".into())
++                }
+             } else {
+                 super::async_questions::render(
+                     &self.markdown_source,
+diff --git a/codex-rs/tui/src/history_cell/session.rs b/codex-rs/tui/src/history_cell/session.rs
+index ac64947..f0869ca 100644
+--- a/codex-rs/tui/src/history_cell/session.rs
++++ b/codex-rs/tui/src/history_cell/session.rs
+@@ -382,6 +382,13 @@ impl HistoryCell for SessionHeaderHistoryCell {
+     fn display_lines(&self, width: u16) -> Vec<Line<'static>> {
+         let width = usize::from(width);
+         let mut title = vec!["  ".into()];
++        if width >= 36 && crate::mayrell::enabled() {
++            title.extend([
++                "✿ ".fg(crate::mayrell::ROSE),
++                "MAYRELL".fg(crate::mayrell::LEAF).bold(),
++                "  ·  ".dim(),
++            ]);
++        }
+         title.extend(codex_title(self.version));
+         let mut lines = vec![
+             Line::default(),
+diff --git a/codex-rs/tui/src/lib.rs b/codex-rs/tui/src/lib.rs
+index c62cd8f..66e95bb 100644
+--- a/codex-rs/tui/src/lib.rs
++++ b/codex-rs/tui/src/lib.rs
+@@ -194,6 +194,8 @@ mod markdown;
+ mod markdown_render;
+ mod markdown_stream;
+ mod markdown_text_merge;
++mod mayrell;
++mod mayrell_mascot;
+ mod mention_codec;
+ mod model_catalog;
+ mod model_migration;
+diff --git a/codex-rs/tui/src/mayrell.rs b/codex-rs/tui/src/mayrell.rs
+new file mode 100644
+index 0000000..6e7de6c
+--- /dev/null
++++ b/codex-rs/tui/src/mayrell.rs
+@@ -0,0 +1,182 @@
++//! Mayrell presentation for the custom theme. No input or event handling.
++use crate::mayrell_mascot::{self, Pose};
++use crate::terminal_hyperlinks::{HyperlinkLine, prefix_hyperlink_lines};
++use ratatui::{
++    buffer::Buffer,
++    layout::Rect,
++    style::{Color, Stylize},
++    text::Line,
++};
++use std::time::Duration;
++
++pub(crate) const LEAF: Color = Color::Rgb(168, 198, 159);
++pub(crate) const FOAM: Color = Color::Rgb(156, 207, 216);
++pub(crate) const ROSE: Color = Color::Rgb(234, 154, 151);
++pub(crate) const TEXT: Color = Color::Rgb(224, 222, 244);
++pub(crate) const IRIS: Color = Color::Rgb(196, 167, 231);
++pub(crate) const MUTED: Color = Color::Rgb(110, 106, 134);
++const SOFT: Color = Color::Rgb(154, 151, 181);
++pub(crate) const CREAM: Color = Color::Rgb(242, 232, 207);
++const GOLD: Color = Color::Rgb(246, 193, 119);
++pub(crate) const TICK: Duration = Duration::from_millis(333);
++
++pub(crate) fn enabled() -> bool {
++    crate::render::highlight::with_syntax_theme(|theme| theme.name.as_deref() == Some("Mayrell"))
++}
++
++pub(crate) fn welcome(buf: &mut Buffer, area: Rect, elapsed: Duration) {
++    if area.width < 10 || area.height < 4 || area.intersection(buf.area) != area {
++        return;
++    }
++    let wide = area.width >= 58 && area.height >= 7;
++    let (w, h) = if wide && area.width >= 77 && area.height >= 14 {
++        (30, 14)
++    } else if area.height >= 7 && area.width >= 16 {
++        (16, 7)
++    } else {
++        (10, 4)
++    };
++    let text_width = if wide { 36 } else { 0 };
++    let x = area.x + (area.width - w - text_width) / 2;
++    let y = area.y + (area.height - h) / 2;
++    let pose = if elapsed.as_secs() >= 90 {
++        Pose::Sleep
++    } else {
++        Pose::Idle
++    };
++    mayrell_mascot::draw(
++        buf,
++        Rect::new(x, y, w, h),
++        pose,
++        elapsed.as_millis() as u64 / 333,
++    );
++    if wide {
++        let top = area.y + (area.height - 7) / 2;
++        let lines = [
++            Line::from(vec![
++                "Mayrell ".fg(CREAM).bold(),
++                " ✿".fg(ROSE),
++                " ˚".fg(GOLD),
++            ]),
++            Line::from("Mau mengerjakan apa hari ini?".fg(LEAF)),
++            Line::default(),
++            Line::from(vec!["/resume   ".fg(IRIS), "Lanjutkan sesi".fg(SOFT)]),
++            Line::from(vec!["/model    ".fg(IRIS), "Pilih model".fg(SOFT)]),
++            Line::from(vec!["/status   ".fg(IRIS), "Lihat status".fg(SOFT)]),
++        ];
++        for (dy, line) in lines.iter().enumerate() {
++            buf.set_line(x + w + 2, top + dy as u16, line, text_width - 2);
++        }
++    } else if area.width >= 30 && y + h < area.bottom() {
++        buf.set_line(
++            area.x + (area.width - 29) / 2,
++            y + h,
++            &Line::from("Mau mengerjakan apa hari ini?".fg(LEAF)),
++            29,
++        );
++    }
++}
++
++pub(crate) fn activity(lines: Vec<HyperlinkLine>, width: u16, count: usize) -> Vec<HyperlinkLine> {
++    if count == 0 || width < 32 || lines.is_empty() || !enabled() {
++        return lines;
++    }
++    let mut framed = vec![HyperlinkLine::new(Line::from(vec![
++        "╭─ Aktivitas ".fg(IRIS).bold(),
++        format!("· {count}").fg(SOFT),
++    ]))];
++    // Keep the original wrap width and source offsets for long commands and diffs.
++    for line in lines {
++        if line.width() + 2 <= usize::from(width) {
++            framed.extend(prefix_hyperlink_lines(
++                vec![line],
++                "│ ".fg(MUTED),
++                "│ ".fg(MUTED),
++            ));
++        } else {
++            framed.push(line);
++        }
++    }
++    framed.push(HyperlinkLine::new(Line::from("╰──".fg(MUTED))));
++    framed
++}
++
++pub(crate) fn task_pose(cell: Option<&dyn crate::history_cell::HistoryCell>) -> Pose {
++    let Some(cell) = cell else {
++        return Pose::Thinking;
++    };
++    let any = cell.as_any();
++    if any.is::<crate::history_cell::WebSearchCell>() {
++        return Pose::Searching;
++    }
++    if any.is::<crate::history_cell::PatchHistoryCell>() {
++        return Pose::Editing;
++    }
++    if let Some(exec) = any.downcast_ref::<crate::exec_cell::ExecCell>() {
++        if exec.is_exploring_cell() {
++            return Pose::Searching;
++        }
++        if let Some(call) = exec.iter_calls().last() {
++            let cmd = call.command.join(" ");
++            if is_test(&cmd) {
++                return Pose::Testing;
++            }
++            if cmd.contains("apply_patch") {
++                return Pose::Editing;
++            }
++        }
++        return Pose::Running;
++    }
++    Pose::Thinking
++}
++
++// Imported from Mayrell src/activity.rs. This only classifies the displayed command.
++fn is_test(command: &str) -> bool {
++    let cmd = command.trim();
++    let cmd = [" -lc ", " -c "]
++        .iter()
++        .find_map(|sep| {
++            let (shell, body) = cmd.split_once(sep)?;
++            match shell.rsplit('/').next()? {
++                "sh" | "bash" | "zsh" => Some(body.trim_matches(['\'', '"'])),
++                _ => None,
++            }
++        })
++        .unwrap_or(cmd);
++    if cmd.contains([';', '|', '&', '\n', '`', '$']) {
++        return false;
++    }
++    let mut words = cmd.split_whitespace();
++    let exe = words
++        .next()
++        .unwrap_or_default()
++        .rsplit('/')
++        .next()
++        .unwrap_or_default();
++    matches!(
++        (exe, words.next(), words.next()),
++        (
++            "cargo"
++                | "go"
++                | "npm"
++                | "pnpm"
++                | "yarn"
++                | "bun"
++                | "deno"
++                | "zig"
++                | "dotnet"
++                | "make"
++                | "gradlew",
++            Some("test"),
++            _
++        ) | ("npm" | "pnpm" | "yarn" | "bun", Some("run"), Some("test"))
++            | ("cargo", Some("nextest"), Some("run"))
++            | (
++                "python" | "python3",
++                Some("-m"),
++                Some("pytest" | "unittest")
++            )
++            | ("node", Some("--test"), _)
++            | ("pytest" | "py.test" | "jest" | "vitest" | "ctest", _, _)
++    )
++}
+diff --git a/codex-rs/tui/src/mayrell_mascot.rs b/codex-rs/tui/src/mayrell_mascot.rs
+new file mode 100644
+index 0000000..17eec86
+--- /dev/null
++++ b/codex-rs/tui/src/mayrell_mascot.rs
+@@ -0,0 +1,502 @@
++//! Hand-pixelled Mayrell. Two square pixels share one terminal cell. Unpainted
++//! halves keep the terminal background, even in tmux without image passthrough.
++use ratatui::{buffer::Buffer, layout::Rect, style::Color};
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Pose {
++    Idle,
++    Sleep,
++    Thinking,
++    Searching,
++    Editing,
++    Running,
++    Testing,
++    Approval,
++    Error,
++    Done,
++    Tired,
++    Disconnected,
++}
++
++fn ink(pixel: u8) -> Color {
++    let rgb = match pixel {
++        b'o' => 0x47304f, // plum outline and leafy green fleece
++        b'd' => 0x165457,
++        b't' => 0x208766,
++        b'g' => 0x35b767,
++        b'n' => 0x53cd6f,
++        b'l' => 0x7ddb58,
++        b'y' => 0xc1f473,
++        b'w' => 0xfffcf4, // ears, face and blush
++        b'c' => 0xfff1d5,
++        b's' => 0xf9c493,
++        b'p' => 0xff908d,
++        b'x' => 0x3c213b, // eyes and muzzle
++        b'm' => 0x89405e,
++        b'e' => 0xd76980,
++        b'h' => 0xfff7ad, // flowers and gold trim
++        b'a' => 0xffbf39,
++        b'f' => 0xfe7440,
++        b'r' => 0xcd3a48,
++        b'b' => 0xaf4a24,
++        b'u' => 0x314269, // accessories
++        b'i' => 0x5186b6,
++        b'k' => 0x90dfe8,
++        b'q' => 0x887196,
++        b'j' => 0xa4d69b,
++        b'v' => 0xceb2eb,
++        b'z' => 0x29233e,
++        b'.' | 0 => return Color::Reset,
++        _ => unreachable!("unknown sprite colour"),
++    };
++    Color::Rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
++}
++
++#[derive(Default)]
++struct Sprite([[u8; 30]; 28]);
++
++impl Sprite {
++    fn stamp(&mut self, x: usize, y: usize, rows: &[&str]) {
++        for (dy, row) in rows.iter().enumerate() {
++            for (dx, value) in row.bytes().enumerate() {
++                if value != b'.' {
++                    self.0[y + dy][x + dx] = value;
++                }
++            }
++        }
++    }
++
++    fn portrait(&mut self, pose: Pose, tick: usize) {
++        let bob = [0, 1, 1, 0][tick % 4];
++        let sway = [0, 0, 1, 1, 2, 2, 1, 1][tick % 8];
++        self.stamp(
++            0,
++            0,
++            &[
++                "......oo.............oo......",
++                ".....owco...........ocwo.....",
++                ".....owpco.ooooooo.ocpwo.....",
++                ".....ocpsooyyyyyyyoospco.....",
++                "......osslylylllylylsso......",
++                ".....oatglyyllnllyylgtao.....",
++                "....oaafogggggggggggofaao....",
++                "...ofahafogttgggttgofahafo...",
++                "...orafrotccctttccctorfaro...",
++                "...otrrtgccwwcccwwccgtrrto...",
++                "...oyltccxxcccccccxxcctlyo...",
++                "..olygcccxecccccccexcccgylo..",
++                "..olngcccxxccxxxccxxcccgnlo..",
++                "..onggcppmmcccxcccmmppcggno..",
++                "..onggcssccccxcxccccsscggno..",
++                "..ogggtscccccccccccccstgggo..",
++                "..oggggtssssssssssssstggggo..",
++                "..otgllggtttttttttttggllgto..",
++                "...oggyngggggggggggggnyggo...",
++                "...otggngggnlgnglngggnggto...",
++                "....ogagtgnngggggnngtgago....",
++                "....oahfttgttgggttgttfhao....",
++                ".....oftggggtfaftggggtfo.....",
++                "......ottggtfahaftggtto......",
++                ".......odtttgfafgtttdo.......",
++                ".......ocoodtttttdooco.......",
++                ".......osso.ooooo.osso.......",
++                "........oo.........oo........",
++            ],
++        );
++
++        // Each eye has room for a three-pixel arc when the lids close.
++        let lids: &[&str] = match pose {
++            Pose::Sleep | Pose::Disconnected => {
++                &["ccc.....ccc", "ccc.....ccc", "xcx.....xcx", "cxc.....cxc"]
++            }
++            Pose::Done => &["ccc.....ccc", "cxc.....cxc", "xcx.....xcx", "ccc.....ccc"],
++            Pose::Tired => &["ccc.....ccc", "xxx.....xxx", "cmc.....cmc", "ccc.....ccc"],
++            Pose::Error => &["ccc.....ccc", "xcc.....ccx", "cxx.....xxc", "xcc.....ccx"],
++            _ if tick == 19 => &["ccc.....ccc", "ccc.....ccc", "xxx.....xxx", "ccc.....ccc"],
++            _ => &[],
++        };
++        self.stamp(9, 10, lids);
++
++        match pose {
++            Pose::Idle => {
++                let glint: &[&str] = match tick % 12 {
++                    0 | 1 => &[".a", "aha", ".a"],
++                    2 | 11 => &[".", ".a"],
++                    _ => &[],
++                };
++                for x in [0, 26] {
++                    self.stamp(x, 2, glint);
++                }
++            }
++            Pose::Sleep => {
++                self.stamp(
++                    7,
++                    18 + bob,
++                    &[
++                        ".ooooooooooooo",
++                        "oikkkkkkkkkkkio",
++                        "okkwkkwkkkkkkko",
++                        "osckkwkkkkkkcso",
++                        "oiskkkkkkkkksio",
++                        ".oiiiiiiiiiiio",
++                        "..ooooooooooo",
++                    ],
++                );
++                self.stamp(26, bob, &["vvv", "..v", ".v", "v", "vvv"]);
++            }
++            Pose::Thinking => {
++                self.stamp(
++                    7,
++                    18,
++                    &[
++                        "occcc.....cccco",
++                        "ovcwwcc.ccwwcvo",
++                        "ovvqqvvovvqqvvo",
++                        "osvvvvvovvvvvso",
++                        "ocsqvvvovvvqsco",
++                        "oqqqqvvovvqqqqo",
++                        ".oooqqqvqqqooo",
++                        "....oooaooo",
++                    ],
++                );
++                self.stamp(13 + sway, 17, &["c", "wc"]);
++            }
++            Pose::Searching => {
++                self.stamp(
++                    16,
++                    7 + bob,
++                    &[
++                        "...oooo",
++                        "..oaaaao",
++                        ".oaw...ao",
++                        "oaw.....ao",
++                        "oa......ao",
++                        "oa......ao",
++                        ".oa....ao",
++                        "..oaaaaouo",
++                        "...oooooio",
++                        "........oia",
++                        ".........ois",
++                        "..........ocso",
++                        "...........oo",
++                    ],
++                );
++            }
++            Pose::Editing => {
++                self.stamp(
++                    7,
++                    18,
++                    &[
++                        ".ooooooooooooo",
++                        ".oikkkkkkkkkio",
++                        ".oikkkkwkkkkio",
++                        ".oikkkwcwkkkio",
++                        ".oikkkkwkkkkio",
++                        ".oiiiiiiiiiiio",
++                        "owwwwwcccwwwwwo",
++                        ".oqqqqqqqqqqqo",
++                    ],
++                );
++                self.stamp(6, 21 + bob, &["sc", "os"]);
++                self.stamp(21, 22 - bob, &["cs", "so"]);
++            }
++            Pose::Running => {
++                self.stamp(
++                    17,
++                    17,
++                    &[
++                        ".oooooooooo",
++                        "oiiiiiiiiiio",
++                        "oizjzzzzzzio",
++                        "oizzjzzzzzio",
++                        "oizjzzzzzzio",
++                        "oizzzzzzzzio",
++                        "oiiiiiiiiiko",
++                        ".ooooqqoooo",
++                        "...oiiiio",
++                    ],
++                );
++                self.stamp(22 + sway, 21, &["kk"]);
++            }
++            Pose::Testing => {
++                self.stamp(
++                    18,
++                    16,
++                    &[
++                        ".ooaaaaoo",
++                        "obcaaaacbo",
++                        "obccccccbo",
++                        "obctccqqbo",
++                        "obtgccccbo",
++                        "obccccqqbo",
++                        "obccccccbo",
++                        "obbaaaabbo",
++                    ],
++                );
++                self.stamp(22 - sway, 19 + sway, &["..fr", ".ao", "a"]);
++            }
++            Pose::Approval => {
++                self.stamp(
++                    21,
++                    7 - bob,
++                    &[
++                        ".aaaaaaa",
++                        "accccccca",
++                        "accxxxcca",
++                        "acxcccxca",
++                        "accccxcca",
++                        "acccxccca",
++                        "accccccca",
++                        "acccxccca",
++                        ".aaaaaaa",
++                        "....b",
++                        "....b",
++                        "...scs",
++                        "...oso",
++                    ],
++                );
++            }
++            Pose::Error => {
++                self.stamp(13, 12, &["ccc", "cxc", "xrx", "cxc"]);
++                self.stamp(26, bob, &[".rr", ".ff", ".ff", ".f", "..", ".a"]);
++            }
++            Pose::Done => {
++                self.stamp(12, 13, &["ccxcc", "xrrrx", "cxxxc"]);
++                let bloom = &[".fr", "fahf", ".rf"];
++                let bud = &[".a", ".fr", ".tt"];
++                self.stamp(0, 22, if tick % 8 == 1 { bud } else { bloom });
++                self.stamp(25, 22, if tick % 8 == 2 { bud } else { bloom });
++                self.stamp(1 + bob, 2, &[".c", "chc", ".c"]);
++                self.stamp(26 + sway, 1 + tick % 6, &[".f", "f"]);
++            }
++            Pose::Tired => {
++                self.stamp(12, 14, &["cxxxc"]);
++                self.stamp(24, 10 + sway, &[".k", "kwk", "iki", ".i"]);
++            }
++            Pose::Disconnected => {
++                self.stamp(12, 14, &["ccccc"]);
++                self.stamp(
++                    22,
++                    17,
++                    &[".qqqq", "q....q", "q....q", "q...iii", "q...iii", "q...w.w"],
++                );
++                self.stamp(26, 23 + bob, &["r.r", ".f"]);
++            }
++        }
++    }
++
++    fn companion(&mut self, pose: Pose, tick: usize) {
++        let bob = (tick / 2) % 2;
++        self.stamp(
++            0,
++            0,
++            &[
++                "...oo.....oo...",
++                "...wsooooosw...",
++                "..oaglylylgao..",
++                "..fhfgggggfhf..",
++                ".orltcctcctlro.",
++                ".olgcxcccxcglo.",
++                "oygccxcccxccgyo",
++                "olgcpccxccpcglo",
++                "oggtsscccsstggo",
++                "otlnggtttggnlto",
++                ".ogagggngggago.",
++                "..oftgtatgtfo..",
++                "...odtttttdo...",
++                "....coooooc....",
++            ],
++        );
++
++        match pose {
++            Pose::Sleep | Pose::Disconnected => self.stamp(4, 5, &["ccc.ccc", "xxc.cxx"]),
++            Pose::Done => self.stamp(4, 5, &["cxc.cxc", "xcx.xcx", "pccxccp", "..xrx"]),
++            Pose::Tired => self.stamp(4, 5, &["xxx.xxx", "cmc.cmc"]),
++            Pose::Error => self.stamp(4, 5, &["xc...cx", "cx...xc"]),
++            _ if tick == 19 => self.stamp(4, 5, &["ccc.ccc", "xxc.cxx"]),
++            _ => {}
++        }
++        match pose {
++            Pose::Idle if tick % 12 < 2 => self.stamp(3, 3, &["w.......w"]),
++            Pose::Idle => {}
++            Pose::Sleep => {
++                self.stamp(13, bob, &["kkk", ".k", "kkk"]);
++                self.stamp(3, 9, &[".iiiiiii", "ikwwkkkki", "sikkkkkis", ".iiiiiii"]);
++            }
++            Pose::Thinking => {
++                self.stamp(3, 9, &["cwcc.ccwc", "qvvvovvvq", "csvvovvsc", ".qqqoqqq"]);
++                self.stamp(6 + bob, 9, &["w"]);
++            }
++            Pose::Searching => self.stamp(
++                7 + bob,
++                3,
++                &[
++                    "..aaa", ".aw..a", "a.....a", "a.....a", ".a...a", "..aaau", "......i",
++                    ".......s",
++                ],
++            ),
++            Pose::Editing => {
++                self.stamp(3, 9, &[".ikkkkki", ".ikkwkki", ".iiiiiii", "wwwwwwwww"]);
++                self.stamp(3, 10 + bob, &["s.......s"]);
++            }
++            Pose::Running => {
++                self.stamp(
++                    9,
++                    9,
++                    &["iiiiiii", "izjzzzi", "izzjzzi", "izjzzzi", "iiiiiii"],
++                );
++                self.stamp(13 + bob, 12, &["k"]);
++            }
++            Pose::Testing => {
++                self.stamp(10, 8, &["baaaab", "bccccb", "bgtcqb", "bccccb", "baaaab"]);
++                self.stamp(10 + bob, 11, &["tf"]);
++            }
++            Pose::Approval => self.stamp(
++                11,
++                2 + bob,
++                &[
++                    "aaaaa", "axxxa", "aaaxa", "aaxaa", "aaaaa", "aaxaa", "aaaaa", "..b", "..s",
++                ],
++            ),
++            Pose::Error => self.stamp(14, bob, &["ff", "ff", ".", "a"]),
++            Pose::Done => self.stamp(0, 9 + bob, &[".r", "fhf", ".r"]),
++            Pose::Tired => self.stamp(13, 6 + bob, &["k", "ki"]),
++            Pose::Disconnected => self.stamp(12, 9, &["ttt", "t.rf", "t", "p"]),
++        }
++    }
++
++    fn tiny(&mut self, pose: Pose, tick: usize) {
++        let bob = (tick / 2) % 2;
++        self.stamp(
++            0,
++            0,
++            &[
++                "..c...c..",
++                ".oglylgo.",
++                ".afgcgfa.",
++                "lgxcccxgl",
++                "ggxcxcxgg",
++                ".gpscspg.",
++                ".atgagta.",
++                "..sooos..",
++            ],
++        );
++
++        if matches!(
++            pose,
++            Pose::Sleep | Pose::Disconnected | Pose::Done | Pose::Tired
++        ) || tick == 19
++        {
++            self.stamp(2, 3, &["c...c", "xxcxx"]);
++        }
++        match pose {
++            Pose::Idle if tick % 12 < 2 => self.stamp(1, 2, &["h.....h"]),
++            Pose::Idle => {}
++            Pose::Sleep => self.stamp(8, bob, &["kk", "k"]),
++            Pose::Thinking => self.stamp(2, 6, &["cw.wc", "vqoqv"]),
++            Pose::Searching => self.stamp(5, 2, &[".aa", "a..a", "a..a", ".aau", "....i"]),
++            Pose::Editing => self.stamp(2 + bob, 6, &["kckk", "iiii"]),
++            Pose::Running => self.stamp(
++                6,
++                5,
++                &["iiii", "ijzi", if bob == 0 { "izji" } else { "izzi" }],
++            ),
++            Pose::Testing => self.stamp(6 + bob, 5, &["cac", "cgc", "cct"]),
++            Pose::Approval => self.stamp(7, bob, &["aaa", "..a", ".a", "...", ".a"]),
++            Pose::Error => self.stamp(9, bob, &["f", "f", ".", "a"]),
++            Pose::Done => self.stamp(0, 4 + bob, &[".f", "fhf", ".f"]),
++            Pose::Tired => self.stamp(8, 4 + bob, &["k", "i"]),
++            Pose::Disconnected => self.stamp(0, 5 + bob, &["rf", "t"]),
++        }
++    }
++}
++
++/// Paint at native pixel sizes. Call with a constant frame index to freeze animation.
++pub fn draw(buf: &mut Buffer, area: Rect, pose: Pose, frame: u64) {
++    if area.is_empty() {
++        return;
++    }
++    let mut sprite = Sprite::default();
++    let tick = (frame % 24) as usize;
++    let (width, height) = if area.width >= 30 && area.height >= 14 {
++        sprite.portrait(pose, tick);
++        (30, 14)
++    } else if area.width >= 16 && area.height >= 7 {
++        sprite.companion(pose, tick);
++        (16, 7)
++    } else if area.width >= 10 && area.height >= 4 {
++        sprite.tiny(pose, tick);
++        (10, 4)
++    } else {
++        let face = match pose {
++            Pose::Done => "(^u^)",
++            Pose::Error | Pose::Approval => "(o?o)",
++            Pose::Disconnected | Pose::Tired => "(u.u)",
++            Pose::Sleep => "(-.-)",
++            _ => "(o.o)",
++        };
++        let label = if area.width >= 5 { face } else { "*" };
++        let x = area.x + (area.width - label.len() as u16) / 2;
++        for (dx, ch) in label.chars().enumerate() {
++            if let Some(cell) = buf.cell_mut((x + dx as u16, area.y + area.height / 2)) {
++                cell.set_char(ch).set_fg(ink(b'j'));
++            }
++        }
++        return;
++    };
++
++    let left = area.x + (area.width - width) / 2;
++    let top = area.y + (area.height - height) / 2;
++    for y in 0..height {
++        for x in 0..width {
++            let a = sprite.0[usize::from(2 * y)][usize::from(x)];
++            let b = sprite.0[usize::from(2 * y + 1)][usize::from(x)];
++            let (glyph, fg, bg) = match (a, b) {
++                (0, 0) => continue,
++                (0, bottom) => ('▄', bottom, 0),
++                (top, bottom) if top == bottom => ('█', top, 0),
++                _ => ('▀', a, b),
++            };
++            if let Some(cell) = buf.cell_mut((left + x, top + y)) {
++                cell.set_char(glyph).set_fg(ink(fg)).set_bg(ink(bg));
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn all_frames_stay_inside_the_tile() {
++        let poses = [
++            Pose::Idle,
++            Pose::Sleep,
++            Pose::Thinking,
++            Pose::Searching,
++            Pose::Editing,
++            Pose::Running,
++            Pose::Testing,
++            Pose::Approval,
++            Pose::Error,
++            Pose::Done,
++            Pose::Tired,
++            Pose::Disconnected,
++        ];
++        for (w, h) in [(30, 14), (16, 7), (10, 4), (9, 2), (1, 1), (0, 0)] {
++            let tile = Rect::new(2, 1, w, h);
++            let blank = Buffer::empty(Rect::new(0, 0, w + 4, h + 2));
++            for pose in poses {
++                for tick in 0..24 {
++                    let mut buf = blank.clone();
++                    draw(&mut buf, tile, pose, tick);
++                    assert_eq!(buf == blank, tile.is_empty());
++                    for (x, y, _) in blank.diff(&buf) {
++                        assert!(tile.contains((x, y).into()));
++                    }
++                }
++            }
++        }
++    }
++}
+diff --git a/codex-rs/tui/src/pets/ambient.rs b/codex-rs/tui/src/pets/ambient.rs
+index b5af4e7..3fe5966 100644
+--- a/codex-rs/tui/src/pets/ambient.rs
++++ b/codex-rs/tui/src/pets/ambient.rs
+@@ -137,6 +137,7 @@ pub(crate) struct AmbientPet {
+     frame_requester: FrameRequester,
+     notification: Option<PetNotification>,
+     animation_started_at: Instant,
++    mayrell_pose: crate::mayrell_mascot::Pose,
+     animations_enabled: bool,
+ }
+
+@@ -176,6 +177,7 @@ impl AmbientPet {
+             frame_requester,
+             notification: None,
+             animation_started_at: Instant::now(),
++            mayrell_pose: crate::mayrell_mascot::Pose::Idle,
+             animations_enabled,
+         })
+     }
+@@ -301,10 +303,60 @@ impl AmbientPet {
+             .filter(|notification| !notification.is_expired(now))
+     }
+
++    pub(crate) fn is_mayrell(&self) -> bool {
++        self.pet.id == "custom-mayrell"
++    }
++
++    pub(crate) fn set_mayrell_pose(&mut self, pose: crate::mayrell_mascot::Pose) {
++        if self.mayrell_pose != pose {
++            self.animation_started_at = Instant::now();
++            self.mayrell_pose = pose;
++        }
++    }
++
++    fn display_pose(&self) -> crate::mayrell_mascot::Pose {
++        use crate::mayrell_mascot::Pose;
++        let elapsed = self.animation_started_at.elapsed().as_secs();
++        match self.mayrell_pose {
++            Pose::Idle if elapsed >= 90 && self.animations_enabled => Pose::Sleep,
++            Pose::Done if elapsed >= 3 && self.animations_enabled => Pose::Idle,
++            pose => pose,
++        }
++    }
++
++    pub(crate) fn draw_block_pet(&self, buf: &mut ratatui::buffer::Buffer, area: Rect) {
++        let tick = if self.animations_enabled {
++            self.frame_requester.schedule_frame_in(crate::mayrell::TICK);
++            self.animation_started_at.elapsed().as_millis() as u64 / 333
++        } else {
++            0
++        };
++        crate::mayrell_mascot::draw(buf, area, self.display_pose(), tick);
++    }
++
+     fn current_animation(&self) -> Option<&Animation> {
+         let animation_name = self
+             .visible_notification(Instant::now())
+             .map_or("idle", |notification| notification.kind.animation_name());
++        let animation_name = if self.is_mayrell() {
++            use crate::mayrell_mascot::Pose;
++            match self.display_pose() {
++                Pose::Idle => "idle",
++                Pose::Sleep => "sleep",
++                Pose::Thinking => "thinking",
++                Pose::Searching => "searching",
++                Pose::Editing => "editing",
++                Pose::Running => "running",
++                Pose::Testing => "testing",
++                Pose::Approval => "waiting",
++                Pose::Error => "failed",
++                Pose::Done => "review",
++                Pose::Tired => "tired",
++                Pose::Disconnected => "disconnected",
++            }
++        } else {
++            animation_name
++        };
+         let animation = self
+             .pet
+             .animations
+@@ -494,6 +546,7 @@ pub(crate) fn test_ambient_pet(
+         sixel_dir: PathBuf::new(),
+         frame_requester,
+         notification: None,
++        mayrell_pose: crate::mayrell_mascot::Pose::Idle,
+         animation_started_at: Instant::now()
+             .checked_sub(Duration::from_millis(/*millis*/ 15))
+             .unwrap(),
+diff --git a/codex-rs/tui/src/style.rs b/codex-rs/tui/src/style.rs
+index 718812b..32eded2 100644
+--- a/codex-rs/tui/src/style.rs
++++ b/codex-rs/tui/src/style.rs
+@@ -101,6 +101,9 @@ pub(crate) fn shortcut_hud_style() -> Style {
+
+ /// Submitted prompts use a lighter fill than the editable composer in either theme.
+ pub(crate) fn history_prompt_style() -> Style {
++    if crate::mayrell::enabled() {
++        return Style::default().fg(crate::mayrell::TEXT);
++    }
+     let Some(background) = default_bg() else {
+         return history_prompt_fallback(effective_stdout_color_level());
+     };
+diff --git a/codex-rs/tui/src/transcript_view/layout.rs b/codex-rs/tui/src/transcript_view/layout.rs
+index 61b5ea3..eaa9a43 100644
+--- a/codex-rs/tui/src/transcript_view/layout.rs
++++ b/codex-rs/tui/src/transcript_view/layout.rs
+@@ -41,6 +41,11 @@ impl ActivityTranscriptLines {
+                 )
+             }
+         });
++        let activity = if has_activity && let Some(cell) = active {
++            crate::mayrell::activity(activity, width, cell.activity_ids().len())
++        } else {
++            activity
++        };
+         let disclosure = active
+             .filter(|_| has_activity)
+             .and_then(|cell| cell.activity_disclosure(width));
+@@ -114,11 +119,15 @@ fn cell_content_layout(
+     if presentation.disclosure {
+         activity_layout(
+             ActivityTranscriptLines {
+-                activity: if presentation.expanded {
+-                    cell.expanded_hyperlink_lines(width)
+-                } else {
+-                    cell.compact_hyperlink_lines(width)
+-                },
++                activity: crate::mayrell::activity(
++                    if presentation.expanded {
++                        cell.expanded_hyperlink_lines(width)
++                    } else {
++                        cell.compact_hyperlink_lines(width)
++                    },
++                    width,
++                    cell.activity_ids().len(),
++                ),
+                 auxiliary: Vec::new(),
+                 disclosure: cell.activity_disclosure(width),
+             },

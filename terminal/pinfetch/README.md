@@ -24,7 +24,7 @@ Setup terminal harianku di Linux dengan tema Rosé Pine Moon. Pinfetch menampilk
 
 Kucing putih belang tiga sesekali berjalan di atas info dan rebahan di ujung kanan. Klik kiri si belang supaya dia melompat kecil lalu berjalan santai ke tepi. Fokus ketikan tetap di panel yang sama. Kalau tempat tidurnya terisi tanggal atau kalender kontribusi, dia istirahat di luar layar.
 
-Untuk menyembunyikannya, ubah `cat = yes` menjadi `cat = no` di `~/.config/pinfetch/config`. Panel Ghostty membaca perubahan ini secara otomatis.
+Atur `cat = yes` untuk menampilkan si belang atau `cat = no` untuk menyembunyikannya di `~/.config/pinfetch/config`. Tambahkan baris itu kalau konfigurasi lama belum memilikinya. Panel Ghostty membaca perubahan secara otomatis. Pemasangan ulang mempertahankan `config` dan `boxes.conf` yang sudah ada.
 
 ## Kalender GitHub di Pinfetch
 

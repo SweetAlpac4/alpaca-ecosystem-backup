@@ -1,0 +1,8 @@
+[tui]
+theme = "mayrell"
+pet = "custom:mayrell"
+pet_anchor = "composer"
+animations = true
+status_line = ["model-with-reasoning", "project-name", "git-branch", "context-used", "run-state", "permissions"]
+status_line_use_colors = true
+collapse_turn_details = false

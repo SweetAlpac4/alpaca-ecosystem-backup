@@ -3,29 +3,104 @@
 
 import argparse
 import os
-from pathlib import Path
+import shlex
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 TERMINAL = {
     "ghostty": "Konfigurasi Ghostty, tema dan perintah latar",
-    "pinfetch": "Panel atas, tmux dan integrasi .zshrc",
+    "pinfetch": "Panel atas, kucing belang tiga, tmux dan startup Zsh",
     "kota": "Animasi kota dan cuaca opsional",
-    "sonora": "Panel musik Spotify untuk Sonora",
+    "sonora": "Panel Sonora, kucing oren, lirik dan spektrum",
     "pintasan": "Katalog pintasan dan bantuan F1",
 }
 APPS = {
     "catur": "Chess TUI, empat bot offline, tema dan replay",
+    "mayrell": "Kit patch tampilan Mayrell untuk Codex CLI 0.177.4",
     "nonton": "Pemutar video mpv",
     "web": "Browser teks dan opsi Firefox",
     "wa": "WhatsApp dan pemilih emoji",
 }
 COMPONENTS = {**TERMINAL, **APPS}
+GROUPS = {"terminal": TERMINAL, "apps": APPS}
+
+
+def folder(name):
+    return Path("terminal" if name in TERMINAL else "apps") / name
+
+
+def show_modules():
+    number = 0
+    for group, modules in GROUPS.items():
+        title = "Terminal" if group == "terminal" else "Aplikasi"
+        print(f"\n{title}  ·  --only {group}")
+        for name, description in modules.items():
+            number += 1
+            missing = "" if (ROOT / folder(name)).is_dir() else "  [belum diunduh]"
+            print(f"  {number:2}  {name:10} {description}{missing}")
+    print("\nModul yang dilewati tetap seperti semula.")
+
+
+def expand(names):
+    selected = set()
+    for name in names:
+        selected.update(GROUPS.get(name, (name,)))
+    return selected
+
+
+def pick():
+    show_modules()
+    numbers = {str(i): name for i, name in enumerate(COMPONENTS, 1)}
+    print("\nPilih nomor atau nama, misalnya 1 2 4 atau terminal catur.")
+    print("Ketik semua untuk seluruh modul. Enter kosong untuk batal.")
+    while True:
+        words = input("Pilihan > ").lower().replace(",", " ").split()
+        if not words:
+            return set()
+        if words == ["semua"]:
+            return set(COMPONENTS)
+        names = [numbers.get(word, word) for word in words]
+        unknown = [name for name in names if name not in COMPONENTS and name not in GROUPS]
+        if not unknown:
+            return expand(names)
+        print(f"Pilihan tidak dikenal ({', '.join(unknown)}). Masukkan ulang seluruh pilihan.")
+
+
+def plan(selected, args, home):
+    missing = []
+    print(f"\nTujuan  {home}")
+    command = ["./restore.py", "--only"]
+    for name, description in COMPONENTS.items():
+        if name not in selected:
+            continue
+        command.append(name)
+        path = folder(name)
+        if not (ROOT / path).is_dir():
+            missing.append(str(path))
+        print(f"  {path} — {description}")
+    if missing:
+        raise ValueError("Modul belum diunduh. Jalankan " +
+                         shlex.join(["git", "sparse-checkout", "add", *missing]))
+    if "pinfetch" in selected:
+        print("Pinfetch memperbarui blok startup Zsh di .zshrc.")
+    if "mayrell" in selected:
+        print("Mayrell menyalin kit saja. Aktivasi Codex dilakukan terpisah.")
+    if args.home:
+        command += ["--home", str(home)]
+    if args.install_deps:
+        command.append("--install-deps")
+        online = [app for app in ("web", "nonton") if app in selected]
+        if online:
+            print(f"Dependensi untuk {', '.join(online)} dapat diunduh melalui jaringan.")
+    if args.dry_run or args.pick:
+        print("\nPerintah pemasangan")
+        print(shlex.join(command))
 
 
 STARTUP = '''if [[ -o interactive && -t 0 && -t 1 && -x "$HOME/.local/bin/pinfetch" &&
@@ -83,29 +158,38 @@ def restore_terminal(selected):
         rc = paths.RC_FILES["zsh"]
         files[rc] = zsh_config(rc, setup_files).encode()
 
+    # User preferences are initial defaults. Later restores update the programs.
+    preferences = {
+        config / "ghostty/auto/latar.ghostty",
+        config / "pinfetch/config",
+        config / "pinfetch/boxes.conf",
+    }
     backup = None
     for path, content in files.items():
-        target = path.resolve()
-        if not target.is_relative_to(Path.home().resolve()):
+        # Replacing a launcher must not overwrite whatever its old symlink pointed to.
+        target = path.parent.resolve() / path.name if path.parent == bin_dir else path.resolve()
+        if not target.is_relative_to(home.resolve()):
             raise ValueError(f"Tujuan di luar direktori pengguna: {target}")
-        # A subsequent restore keeps the pattern chosen with the latar command.
-        if path == config / "ghostty/auto/latar.ghostty" and target.is_file():
+        if path in preferences and target.is_file():
             continue
         mode = 0o755 if path.parent == bin_dir else 0o644
-        if target.exists():
-            current = stat.S_IMODE(target.stat().st_mode)
-            if path == rc:
-                mode = current
-            if target.read_bytes() == content and (mode != 0o755 or current & 0o100):
-                continue
+        if target.is_symlink() or target.exists():
+            if not target.is_symlink():
+                current = stat.S_IMODE(target.stat().st_mode)
+                if path == rc:
+                    mode = current
+                if target.read_bytes() == content and (mode != 0o755 or current & 0o100):
+                    continue
             if backup is None:
-                base = Path.home() / ".local/state/backup"
+                base = home / ".local/state/backup"
+                if not base.resolve().is_relative_to(home.resolve()):
+                    raise ValueError("Direktori cadangan di luar home")
                 base.mkdir(parents=True, exist_ok=True)
                 backup = Path(tempfile.mkdtemp(prefix="before-restore-", dir=base))
                 print(f"Salinan berkas lama di {backup}", flush=True)
-            saved = backup / path.relative_to(Path.home())
+            saved = backup / path.relative_to(home)
             saved.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(target, saved)
+            shutil.copy2(target, saved, follow_symlinks=False)
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=target.parent) as staging:
             staged = Path(staging) / target.name
@@ -117,37 +201,52 @@ def restore_terminal(selected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--only", nargs="+", action="extend", choices=(*COMPONENTS, "terminal"),
+    group.add_argument("--pick", action="store_true", help="Pilih modul melalui menu bernomor")
+    group.add_argument("--only", nargs="+", action="extend", choices=(*COMPONENTS, *GROUPS),
                        metavar="NAMA", help="Satu atau beberapa modul, misalnya --only catur web")
     group.add_argument("--all", action="store_true", help="Pulihkan semua modul")
     group.add_argument("--list", action="store_true", help="Lihat modul yang tersedia")
+    parser.add_argument("--exclude", nargs="+", action="extend", choices=(*COMPONENTS, *GROUPS),
+                        metavar="NAMA", help="Lewati modul atau grup dari --all atau --only")
     parser.add_argument("--dry-run", action="store_true", help="Tampilkan rencana tanpa menulis berkas")
     parser.add_argument("--install-deps", action="store_true",
                         help="Izinkan pemasangan dependensi aplikasi melalui jaringan")
     parser.add_argument("--home", type=Path,
                         help="Pulihkan ke direktori lain untuk uji coba")
     args = parser.parse_args()
-    if not args.only and not args.all:
-        for name, description in COMPONENTS.items():
-            print(f"{name:10} {description}")
-        print(f"terminal   Gabungan {', '.join(TERMINAL)}")
-        print("\nContoh: ./restore.py --only catur web   atau   ./restore.py --all")
+    if args.exclude and not (args.all or args.only):
+        parser.error("Gunakan --exclude bersama --all atau --only.")
+    if args.list:
+        show_modules()
         return
-    selected = set(COMPONENTS if args.all else args.only)
-    if "terminal" in selected:
-        selected.remove("terminal")
-        selected.update(TERMINAL)
+    if not (args.all or args.only or args.pick):
+        args.pick = sys.stdin.isatty() and sys.stdout.isatty()
+        if not args.pick:
+            show_modules()
+            print("\nBuka menu dengan ./restore.py --pick atau jalankan ./restore.py --only catur web")
+            return
     home = (args.home or Path.home()).expanduser().resolve()
-    print(f"Tujuan: {home}", flush=True)
-    for name in COMPONENTS:
-        if name not in selected:
-            continue
-        folder = ("terminal/" if name in TERMINAL else "apps/") + name
-        if not (ROOT / folder).is_dir():
-            parser.error(f"Folder {folder} belum ada. Coba git sparse-checkout add {folder}")
-        print(f"  {folder} — {COMPONENTS[name]}", flush=True)
-    if args.dry_run:
+    try:
+        if args.pick:
+            selected = pick()
+            if not selected:
+                print("Dibatalkan. Tidak ada berkas yang diubah.")
+                return
+        else:
+            selected = set(COMPONENTS) if args.all else expand(args.only)
+            selected -= expand(args.exclude or [])
+            if not selected:
+                parser.error("Tidak ada modul tersisa setelah pengecualian.")
+        plan(selected, args, home)
+        if args.dry_run:
+            return
+        if args.pick and input("\nPasang pilihan ini? [y/T] ").strip().lower() not in ("y", "ya"):
+            print("Dibatalkan. Tidak ada berkas yang diubah.")
+            return
+    except (EOFError, KeyboardInterrupt):
+        print("\nDibatalkan. Tidak ada berkas yang diubah.")
         return
+    sys.stdout.flush()
     if args.home:
         home.mkdir(parents=True, exist_ok=True)
         os.environ["HOME"] = str(home)
@@ -167,7 +266,7 @@ def main():
         if args.install_deps:
             command.append("--install-deps")
         print(f"Memulihkan {app}…", flush=True)
-        if subprocess.run(command).returncode:
+        if subprocess.run(command, check=False).returncode:
             failed.append(app)
     if failed:
         raise SystemExit("Belum selesai untuk " + ", ".join(failed) +
