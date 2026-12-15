@@ -1,0 +1,79 @@
+#!/bin/bash
+# Send-rs as a separate linked device. Never import ZapFast's profile.
+set -eu
+umask 077
+base=$HOME/.local/share/wa-native
+program=$base/send-rs-0.12.0-Linux-X64/send-rs
+export XDG_CONFIG_HOME="$base/profile" XDG_DATA_HOME="$base/data"
+export RUST_LOG=warn TOKIO_WORKER_THREADS=2
+demo=
+case "${1:-}" in
+  -h|--help|help)
+    cat <<'HELP'
+wa             Buka WhatsApp di Send-rs 0.12.0
+wa --mock      Coba chat demo tanpa akun
+wa emoji       Cari emoji dan salin ke clipboard
+
+Tautkan dari WhatsApp di HP → Perangkat tertaut → Tautkan perangkat.
+Profil ini terpisah dari ZapFast. Jika QR terpotong, kecilkan font.
+Di tmux, Ctrl+B lalu z mengubah zoom. Tekan Ctrl+B lalu e
+saat menulis untuk memilih emoji bila pintasan e tersedia.
+
+j/k pilih · Enter buka · i tulis · Enter kirim · Alt+Enter baris baru
+/ cari · Esc kembali · Tab panel · ? bantuan · Ctrl+C keluar
+Esc saat login membatalkan login. Tekan s lalu aktifkan WhatsApp lagi.
+HELP
+    exit 0;;
+  --version|-V) exec "$program" --version;;
+  emoji) exec "$base/emoji.py";;
+  --mock|-m) demo=yes;;
+  '') ;;
+  *) echo 'Gunakan wa --help untuk melihat pilihan.' >&2; exit 2;;
+esac
+if [[ ! -t 0 || ! -t 1 ]]; then echo 'Buka wa langsung di terminal.' >&2; exit 2; fi
+exec 9>"$base/wa.lock"
+flock -n 9 || { echo 'wa sudah berjalan di panel lain.' >&2; exit 1; }
+binding='' zoom='' temp=''
+cleanup() {
+  if [[ -n $binding && $(tmux list-keys -T prefix e 2>/dev/null || :) == "$binding" ]]; then
+    tmux unbind-key -T prefix e 2>/dev/null || :
+  fi
+  if [[ -n $zoom && $(tmux display-message -p -t "$TMUX_PANE" '#{window_zoomed_flag}:#{pane_active}' 2>/dev/null || :) == 1:1 ]]; then
+    tmux resize-pane -Z -t "$TMUX_PANE" 2>/dev/null || :
+  fi
+  if [[ -n $temp ]]; then rm -rf -- "$temp"; fi
+}
+trap cleanup EXIT
+if [[ -n $demo ]]; then
+  temp=$(mktemp -d)
+  export TMPDIR="$temp" XDG_CONFIG_HOME="$temp" XDG_DATA_HOME="$temp"
+fi
+if [[ -n ${TMUX:-} && ${TMUX_PANE:-} =~ ^%[0-9]+$ ]] && command -v tmux >/dev/null; then
+  # Only borrow an otherwise unused prefix key, never overwrite an existing one.
+  if [[ -z $(tmux list-keys -T prefix e 2>/dev/null || :) ]]; then
+    if tmux bind-key -T prefix e if-shell -F "#{==:#{pane_id},$TMUX_PANE}" \
+          "display-popup -E -w 56 -h 18 '\"\$HOME/.local/share/wa-native/emoji.py\" $TMUX_PANE $$'"; then
+      binding=$(tmux list-keys -T prefix e 2>/dev/null || :)
+    fi
+  fi
+  # A tmux client without focus-events may leave the terminal probe waiting
+  # for a reply. Supply only a focus notification, only to this active TUI.
+  (
+    sleep 2.8
+    if [[ $(tmux display-message -p -t "$TMUX_PANE" '#{alternate_on}:#{pane_active}:#{window_active}') == 1:1:1 ]]; then
+      for child in $(cat "/proc/$$/task/$$/children"); do
+        if [[ /proc/$child/exe -ef "$program" ]]; then
+          tmux send-keys -t "$TMUX_PANE" -l $'\033[I'
+          break
+        fi
+      done
+    fi
+  ) 9>&- >/dev/null 2>&1 &
+  if [[ -z $demo && ! -s $XDG_CONFIG_HOME/senders/wp_cache.json ]]; then
+    read -r rows zoomed < <(tmux display-message -p -t "$TMUX_PANE" '#{pane_height} #{window_zoomed_flag}' 2>/dev/null) || :
+    if [[ ${rows:-0} -lt 38 && ${zoomed:-} == 0 ]]; then
+      tmux resize-pane -Z -t "$TMUX_PANE" && zoom=yes
+    fi
+  fi
+fi
+if [[ -n $demo ]]; then "$program" --mock 9>&-; else "$program" 9>&-; fi

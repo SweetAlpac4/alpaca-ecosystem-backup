@@ -1,4 +1,4 @@
-# Pinfetch di Ghostty + Sonora
+# Backup terminal
 
 Setup terminal harianku di Linux dengan tema Rosé Pine Moon. Pinfetch menampilkan GIF Ayame, info sistem, jam, dan kutipan di atas. Di bawahnya, tmux membagi ruang untuk Zsh atau Codex di kiri (70%) dan pemutar Sonora di kanan (30%). Fokus awal ada di shell kiri.
 
@@ -14,16 +14,30 @@ Setup terminal harianku di Linux dengan tema Rosé Pine Moon. Pinfetch menampilk
 └─────────────────────────────────────────┴─────────────────┘
 ```
 
+| Perintah | Yang terbuka |
+|---|---|
+| [`nonton`](apps/nonton/) | Pemutar video mpv di panel aktif. Ketik judul untuk mencari di Downloads dan Videos. |
+| [`web`](apps/web/) | Browser teks TextSurfer. Coba `web tutorial rust` atau `web --images example.org`. |
+| [`web --full`](apps/web/#firefox-opsional) | Firefox di dalam Ghostty untuk halaman yang butuh JavaScript. |
+| [`wa`](apps/wa/) | Send-rs untuk WhatsApp. Coba `wa --mock` tanpa akun. Saat mengetik di tmux, tekan `Ctrl+B` lalu `e` untuk memilih emoji. |
+| `kota demo` | Pratinjau kota yang muncul saat prompt menganggur. |
+| `latar` | Ganti pola latar Ghostty. |
+
 ## Pindah ke laptop atau OS baru
+
+Cadangan privat ini diuji di **Ubuntu 26.04 x86-64**. Isi repo mencakup konfigurasi, skrip, paket mpv lokal dan program Rust yang sudah dikompilasi. Pemasang memeriksa checksum sebelum memakai paket. TextSurfer memerlukan glibc 2.43 untuk program yang disertakan. Pada sistem lain lihat [cara membangun ulang dari sumber](apps/web/#memulihkan-browser-saja) dan [opsi mpv sistem](apps/nonton/).
+
+**Data pribadi tetap di perangkat lama.** Pindahkan folder video sendiri, masuk lagi ke Sonora dan tautkan ulang WhatsApp. Jangan menyalin seluruh folder profil ke Git. Token, kunci perangkat, chat, cookie, riwayat, lokasi cuaca dan isi pribadi `.zshrc` tidak disertakan.
 
 ### 1. Siapkan Linux
 
 Pasang Ghostty 1.4+, Fastfetch, dan `kitten` dari Kitty. Pastikan ketiganya tersedia di `PATH`. Gunakan Nerd Font untuk ikon. Konfigurasi ini diuji dengan tmux 3.6, Zsh, Python sistem, PipeWire, dan Sonora Flatpak 0.53.0.
 
-Di Ubuntu, pasang dependensi panel dengan perintah berikut.
+Di Ubuntu 26.04, pasang kebutuhan panel, audio, dan pemilih emoji.
 
 ```sh
-sudo apt install git zsh tmux procps flatpak pipewire-bin python3 python3-gi python3-wcwidth python3-numpy
+sudo apt install git zsh tmux procps flatpak pipewire-bin python3 python3-gi python3-wcwidth python3-numpy \
+    util-linux libasound2t64 unicode-data fonts-noto-color-emoji xclip
 ```
 
 Pasang [Sonora versi Flatpak](https://github.com/sonorahq/sonora#flatpak), buka aplikasinya, lalu masuk ke akun Spotify dan pilih Spotify sebagai layanan aktif. Login dilakukan di Sonora pada tiap perangkat.
@@ -38,18 +52,43 @@ flatpak run io.github.nolight132.sonora
 Pakai akun GitHub yang punya akses ke repo privat ini. Jalankan sebagai pengguna biasa.
 
 ```sh
-git clone git@github.com:SweetAlpac4/pinfetch-backup.git
-cd pinfetch-backup
+git clone https://github.com/SweetAlpac4/backup.git
+cd backup
 ./restore.py
 ```
 
-Skrip memasang Pinfetch, panel musik, konfigurasi Ghostty dan tmux, lalu menambahkan startup otomatis serta perintah `fv` ke `.zshrc`. Salinan berkas yang diganti disimpan di `~/.local/state/pinfetch-backup/before-restore-*/`. Skrip bisa dijalankan ulang setelah `git pull`.
+Perintah `./restore.py` bekerja tanpa mengunduh apa pun setelah clone. Ia memasang konfigurasi Ghostty, tmux, Pinfetch, panel Sonora, kota, perintah Zsh dan ketiga aplikasi di direktori pengguna. Buka tab baru supaya Zsh memuat `~/.local/bin`. Instalasi ulang mempertahankan pilihan pola dan pengaturan akun WhatsApp. Berkas lama yang diganti disalin ke `~/.local/state/backup/before-restore-*/`. Folder itu bisa berisi data pribadi.
 
-Buka tab Ghostty baru. Klik panel kanan dan tekan `o` untuk membuka Sonora. Putar satu lagu untuk mengecek sampul, lirik, dan spektrum.
+### 3. Pilih dependensi tambahan
+
+Untuk mengaktifkan **Firefox** siapkan Node.js 20+, npm, dan Pillow. Perintah berikut juga mengizinkan pemasang mengambil paket mpv lewat APT jika paket lokal dan mpv sistem tidak cocok. Jika TextSurfer perlu dibangun dari sumber, siapkan Rust dan Cargo sesuai [panduan web](apps/web/).
+
+```sh
+sudo apt install nodejs npm python3-pil
+./restore.py --install-deps
+```
+
+Firefox dan pemutar video hanya berjalan ketika dipanggil. Jika hanya ingin memperbarui satu bagian, gunakan salah satu perintah ini setelah `git pull --ff-only`.
+
+```sh
+./restore.py --only terminal
+./restore.py --only nonton
+./restore.py --only web
+./restore.py --only wa
+```
+
+### 4. Cek hasilnya
+
+- Buka tab Ghostty baru. Klik panel kanan dan tekan `o` untuk membuka Sonora. Putar lagu untuk mengecek sampul, lirik, dan spektrum.
+- Jalankan `kota demo`, lalu tekan tombol untuk kembali. Coba `nonton` dengan video lokal.
+- Jalankan `web`, ketik kata kunci, lalu tekan Enter. Pilih tautan dengan Tab dan Enter. Gunakan Ctrl+Q untuk keluar.
+- Jalankan `wa`. Di WhatsApp pada ponsel, buka **Perangkat tertaut → Tautkan perangkat** dan pindai QR. Send-rs adalah klien pihak ketiga dan memiliki sesi sendiri, terpisah dari ZapFast.
+
+Untuk menguji tanpa mengubah home aktif, jalankan `./restore.py --home "$(mktemp -d)"`. Pengujian otomatis tersedia lewat `python3 -B -m unittest discover -s tests`.
 
 ## Latar Ghostty
 
-Tekan `Ctrl+b`, lepas, lalu tekan `v` kecil di panel mana pun untuk berganti antara **Kontur** dan **Seigaiha**. Ghostty menggambar satu motif yang menyambung di tiga panel tmux. Perubahan berlaku di semua tab dan jendela Ghostty. Instalasi baru dimulai dengan Kontur. Pilihan terakhir tetap tersimpan setelah terminal ditutup atau setelah menjalankan ulang `restore.py`.
+Tekan `Ctrl+b`, lepas, lalu tekan `v` kecil di panel mana pun untuk berganti antara **Kontur** dan **Seigaiha**. Ghostty menggambar satu motif yang menyambung di tiga panel tmux. Perubahan berlaku di semua tab dan jendela Ghostty. Instalasi baru dimulai dengan Seigaiha. Pilihan terakhir tetap tersimpan setelah terminal ditutup atau setelah menjalankan ulang `restore.py`.
 
 Dari prompt Zsh, jalankan `latar` untuk berganti motif atau pilih langsung dengan `latar seigaiha`, `latar kontur`, atau `latar polos`. Perintah `latar status` menunjukkan pilihan tersimpan. Jika Ghostty belum memuat ulang secara otomatis, tekan `Ctrl+Shift+,`.
 
@@ -104,7 +143,7 @@ Untuk memakai kalender, pasang GitHub CLI (`gh`) dan jalankan `gh auth login` un
 
 Pinfetch hanya meminta data saat kalender tampil. Semua tab memakai cache lokal `~/.cache/pinfetch/github.json` selama satu jam. Jika koneksi gagal, kalender memakai data terakhir dan mencoba lagi setelah lima menit.
 
-## Kontrol
+## Kontrol Sonora dan panel tmux
 
 | Tombol | Fungsi |
 |---|---|
@@ -143,6 +182,9 @@ Jika Sonora menyediakan romanisasi, panel hanya menampilkan versi huruf Latin se
 | `~/.local/bin/latar` | `bin/latar` |
 | `~/.config/ghostty/` | `ghostty/config.ghostty`, `ghostty/auto/theme.ghostty`, `ghostty/auto/latar.ghostty`, dan `ghostty/motif/` |
 | `~/.local/share/kitty-pinfetch/pinfetch/` | `runtime/pinfetch/` untuk kode Pinfetch beserta integrasi tmux |
+| `~/.local/bin/nonton` dan mpv | `apps/nonton/` beserta paket dan SHA-256 untuk Ubuntu |
+| `~/.local/share/jelajah/` | `apps/web/` untuk skrip, lockfile Playwright, revisi dan patch Rust, serta program TextSurfer |
+| `~/.local/bin/wa` dan `~/.local/share/wa-native/emoji.py` | `apps/wa/` beserta pengaturan awal dan program Send-rs |
 
 Gunakan `~/.config/pinfetch/images/...` untuk lokasi GIF dan `$HOME` untuk lokasi panel di tmux. Simpan perubahan startup Zsh di `restore.py`. Tinjau `git diff --cached` sebelum commit dan push. Data akun, token, cache musik, serta isi pribadi `.zshrc` tetap di perangkat.
 

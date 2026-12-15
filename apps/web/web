@@ -1,0 +1,43 @@
+#!/bin/sh
+# A separate invocation of --full runs the existing Ghostty Firefox renderer.
+set -eu
+dir="$HOME/.local/share/jelajah"
+case "${1:-}" in
+  --full) shift; exec "$dir/browser.cjs" "$@" ;;
+  --help|-h)
+    cat <<'HELP'
+web                        Buka TextSurfer di terminal
+web berita teknologi       Cari kata kunci di Bing
+web github.com             Buka alamat, gunakan tanda kutip bila ada &
+web --images URL           Ikut muat gambar di TextSurfer
+web --full [URL atau kata] Buka versi Firefox di Ghostty untuk situs interaktif
+web --dump URL             Cetak isi halaman sebagai teks ke stdout
+
+Ctrl+L alamat/pencarian · Tab pilih tautan · Enter buka · ↑/↓ gulir
+Ctrl+B kembali · Ctrl+F maju · Ctrl+R muat ulang · Ctrl+Q keluar
+Mode teks tanpa JavaScript dan cookie. Gunakan --full untuk situs yang memerlukannya.
+HELP
+    exit 0 ;;
+  --version|-V) exec "$dir/textsurfer" --version ;;
+esac
+export JELAJAH_TEXT_ONLY=1
+dump=0
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --images) unset JELAJAH_TEXT_ONLY ;;
+        --dump) dump=1 ;;
+        --) shift; break ;;
+        -*) echo 'Pilihan tidak dikenal. Lihat web --help.' >&2; exit 2 ;;
+        *) break ;;
+    esac
+    shift
+done
+if [ "$dump" = 1 ]; then
+    [ -n "$*" ] || { echo 'Gunakan web --dump URL atau kata kunci.' >&2; exit 2; }
+    exec "$dir/textsurfer" --dump --js off "--url=$*"
+fi
+[ -t 0 ] && [ -t 1 ] || { echo 'Gunakan web --dump untuk keluaran teks.' >&2; exit 2; }
+if [ -n "$*" ]; then
+    exec "$dir/textsurfer" --terminal --js off "--url=$*"
+fi
+exec "$dir/textsurfer" --terminal --js off

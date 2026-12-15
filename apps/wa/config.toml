@@ -1,0 +1,14 @@
+# Nilai awal. Send-rs menyimpan pilihan pengguna di profil lokal.
+max_write_lines = 5
+chat_poll_interval_secs = 15
+chat_list_sync_secs = 30
+
+[providers]
+whatsapp = true
+
+[providers.telegram]
+enabled = false
+
+[notifications]
+os = false
+sound = false

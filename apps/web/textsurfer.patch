@@ -1,0 +1,237 @@
+diff --git a/src/app/controller/actions.rs b/src/app/controller/actions.rs
+index 4f3e1fd..89d7673 100644
+--- a/src/app/controller/actions.rs
++++ b/src/app/controller/actions.rs
+@@ -7,6 +7,22 @@ use super::App;
+
+ impl App {
+     pub fn handle_key(&mut self, event: KeyEvent) {
++        if event.modifiers.ctrl && !event.modifiers.alt {
++            match event.code {
++                Key::Char('q') => { self.quit = true; return; }
++                Key::Char('l') => {
++                    self.text_context = None;
++                    self.address.set_text("");
++                    self.focus = Focus::Address;
++                    self.touch();
++                    return;
++                }
++                Key::Char('b') => { self.go_back(); return; }
++                Key::Char('f') => { self.go_forward(); return; }
++                Key::Char('r') => { self.reload(); return; }
++                _ => {}
++            }
++        }
+         if self.text_context.take().is_some() {
+             self.touch();
+             if event.code == Key::Esc {
+@@ -69,7 +85,7 @@ impl App {
+             Action::ActivateFocused => self.activate_focused(),
+             Action::NextFocusable => self.cycle_page_focus(false),
+             Action::PrevFocusable => self.cycle_page_focus(true),
+-            Action::Help => self.pending("the help overlay arrives in M2"),
++            Action::Help => self.pending("Ctrl+L cari · Tab pilih tautan · Enter buka · Ctrl+B kembali · Ctrl+Q keluar"),
+             Action::Back => self.go_back(),
+             Action::Forward => self.go_forward(),
+             Action::Reload => self.reload(),
+diff --git a/src/app/controller/mod.rs b/src/app/controller/mod.rs
+index 85177c9..d706930 100644
+--- a/src/app/controller/mod.rs
++++ b/src/app/controller/mod.rs
+@@ -41,7 +41,7 @@ use pointer::{HoverTarget, PressedTarget, ScrollDrag, TextFieldContext, TextFiel
+ use viewport::content_viewport;
+
+ const DEFAULT_SIZE: Size = Size { cols: 80, rows: 24 };
+-const STARTUP_HINT: &str = "type a URL and press Enter";
++const STARTUP_HINT: &str = "Ketik URL atau kata kunci · Enter buka · Ctrl+L cari · Ctrl+Q keluar";
+
+ pub struct App {
+     focus: Focus,
+diff --git a/src/core/url.rs b/src/core/url.rs
+index 87926db..2bf40b0 100644
+--- a/src/core/url.rs
++++ b/src/core/url.rs
+@@ -1,6 +1,6 @@
+ use url::{Host, Url};
+
+-const SEARCH_ENDPOINT: &str = "https://lite.duckduckgo.com/lite/";
++const SEARCH_ENDPOINT: &str = "https://www.bing.com/search";
+
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum Scheme {
+@@ -62,6 +62,10 @@ pub fn url_fix(input: &str) -> String {
+         return trimmed.to_string();
+     }
+     if looks_like_host(trimmed) {
++        let local = trimmed.split([':', '/', '?', '#']).next().unwrap_or("");
++        if matches!(local, "localhost" | "127.0.0.1") || trimmed.starts_with("[::1]") {
++            return format!("http://{trimmed}");
++        }
+         return format!("https://{trimmed}");
+     }
+     if Url::parse(trimmed).is_ok() {
+@@ -115,13 +119,13 @@ mod tests {
+     #[test]
+     fn host_like_terms_get_an_https_prefix() {
+         assert_eq!(url_fix("example.com"), "https://example.com");
+-        assert_eq!(url_fix("localhost:8080"), "https://localhost:8080");
++        assert_eq!(url_fix("localhost:8080"), "http://localhost:8080");
+         assert_eq!(
+             url_fix("localhost:8080/path?q=1"),
+-            "https://localhost:8080/path?q=1"
++            "http://localhost:8080/path?q=1"
+         );
+-        assert_eq!(url_fix("127.0.0.1:8080"), "https://127.0.0.1:8080");
+-        assert_eq!(url_fix("[::1]:8080"), "https://[::1]:8080");
++        assert_eq!(url_fix("127.0.0.1:8080"), "http://127.0.0.1:8080");
++        assert_eq!(url_fix("[::1]:8080"), "http://[::1]:8080");
+     }
+
+     #[test]
+diff --git a/src/main.rs b/src/main.rs
+index 852f74b..b08bf5f 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -137,8 +137,12 @@ fn main() -> io::Result<()> {
+         previous_hook(info);
+     }));
+     ratatui::run(|terminal| {
+-        let picker = ratatui_image::picker::Picker::from_query_stdio()
+-            .unwrap_or_else(|_| ratatui_image::picker::Picker::halfblocks());
++        let picker = if std::env::var_os("JELAJAH_TEXT_ONLY").is_some() {
++            ratatui_image::picker::Picker::halfblocks()
++        } else {
++            ratatui_image::picker::Picker::from_query_stdio()
++                .unwrap_or_else(|_| ratatui_image::picker::Picker::halfblocks())
++        };
+         let net: Arc<dyn Navigate> = Arc::new(PoolNet::new(Arc::new(FetchPool::spawn(fetch, 4))));
+         let mut app = App::with_net(net);
+         app.set_script_factory(script_factory);
+diff --git a/src/net/fetch.rs b/src/net/fetch.rs
+index 0e94f54..22702d3 100644
+--- a/src/net/fetch.rs
++++ b/src/net/fetch.rs
+@@ -107,7 +107,7 @@ impl Fetch for SchemeFetch {
+     fn fetch(&self, request: &FetchRequest) -> Result<FetchResponse, FetchError> {
+         match request.url.scheme() {
+             "http" | "https" => self.http.fetch(request),
+-            "file" => self.file.fetch(request),
++            "file" if cfg!(test) => self.file.fetch(request),
+             other => Err(FetchError::UnsupportedScheme(other.to_string())),
+         }
+     }
+diff --git a/src/net/http.rs b/src/net/http.rs
+index b511827..2f0dd17 100644
+--- a/src/net/http.rs
++++ b/src/net/http.rs
+@@ -38,6 +38,8 @@ impl UreqFetch {
+     pub fn with_user_agent(user_agent: impl Into<String>) -> Self {
+         let agent = Agent::config_builder()
+             .user_agent(user_agent.into())
++            .tls_config(ureq::tls::TlsConfig::builder()
++                .root_certs(ureq::tls::RootCerts::PlatformVerifier).build())
+             .timeout_global(Some(Duration::from_secs(30)))
+             .save_redirect_history(true)
+             // A browser renders a server's own 404 or 500 page. ureq turns 4xx/5xx into
+@@ -130,6 +132,7 @@ impl Fetch for UreqFetch {
+             retry_after = ?retry_after,
+             "http request completed"
+         );
++        let body = super::bing::compact(&final_url, &body).unwrap_or(body);
+         Ok(FetchResponse {
+             final_url,
+             status,
+diff --git a/src/net/mod.rs b/src/net/mod.rs
+index 5b7b775..73ba72a 100644
+--- a/src/net/mod.rs
++++ b/src/net/mod.rs
+@@ -1,3 +1,4 @@
++mod bing;
+ pub mod encoding;
+ pub mod fetch;
+ pub mod file;
+diff --git a/src/pipeline/page_load/images.rs b/src/pipeline/page_load/images.rs
+index 4ec3631..214b10f 100644
+--- a/src/pipeline/page_load/images.rs
++++ b/src/pipeline/page_load/images.rs
+@@ -32,6 +32,7 @@ impl PageLoad {
+     }
+
+     pub(super) fn discover_document_images(&mut self, effective_base: &url::Url) {
++        if std::env::var_os("JELAJAH_TEXT_ONLY").is_some() { return; }
+         let document = self.document.borrow();
+         let mut discovered = Vec::new();
+         let mut invalid_addresses = 0usize;
+@@ -120,6 +121,7 @@ impl PageLoad {
+     }
+
+     pub(super) fn discover_css_images(&mut self, styles: &crate::core::style::StyleTree) {
++        if std::env::var_os("JELAJAH_TEXT_ONLY").is_some() { return; }
+         let sources: Vec<_> = styles.image_sources().map(str::to_owned).collect();
+         for source in sources {
+             let Ok(mut url) = url::Url::parse(&source) else {
+diff --git a/src/net/bing.rs b/src/net/bing.rs
+new file mode 100644
+index 0000000..ba82c4c
+--- /dev/null
++++ b/src/net/bing.rs
+@@ -0,0 +1,59 @@
++// Present ordinary Bing HTML results as a compact list of direct links.
++// Preserve the original response if the page is not a recognizable results list.
++use crate::html::{Html5everParser, HtmlParser};
++use url::Url;
++
++fn escape(value: &str) -> String {
++    value.replace('&', "&amp;").replace('<', "&lt;")
++        .replace('>', "&gt;").replace('"', "&quot;")
++}
++
++fn destination(base: &Url, href: &str) -> Option<Url> {
++    let mut link = base.join(href).ok()?;
++    if link.host_str() == Some("www.bing.com") && link.path() == "/ck/a" {
++        let encoded = link.query_pairs().find(|(k, _)| k == "u")?.1.into_owned();
++        let payload = encoded.strip_prefix("a1")?.replace('-', "+").replace('_', "/");
++        let data = format!("data:;base64,{payload}");
++        let (bytes, _) = data_url::DataUrl::process(&data).ok()?.decode_to_vec().ok()?;
++        link = Url::parse(std::str::from_utf8(&bytes).ok()?).ok()?;
++    }
++    (matches!(link.scheme(), "http" | "https") && link.username().is_empty()
++        && link.password().is_none()).then_some(link)
++}
++
++pub(super) fn compact(url: &Url, bytes: &[u8]) -> Option<Vec<u8>> {
++    if url.scheme() != "https" || url.host_str() != Some("www.bing.com")
++        || url.path() != "/search" || bytes.len() > 3_000_000 {
++        return None;
++    }
++    let query = url.query_pairs().find(|(k, _)| k == "q")?.1;
++    let parsed = Html5everParser::new(false).parse_document(std::str::from_utf8(bytes).ok()?);
++    let doc = parsed.document.borrow();
++    let root = doc.element_by_id("b_results")?;
++    let title = escape(&query);
++    let mut out = format!("<!doctype html><meta charset=utf-8><title>{title} · Bing</title><h2>{title} · Bing</h2>");
++    let mut count = 0;
++    for id in doc.children(root) {
++        if !doc.attribute(id, "class").is_some_and(|c| c.split_whitespace().any(|s| s == "b_algo")) {
++            continue;
++        }
++        let nodes = doc.descendants(id);
++        let Some(head) = nodes.iter().copied().find(|&n| doc.element_name(n) == Some("h2")) else { continue };
++        let Some(anchor) = doc.descendants(head).into_iter().find(|&n| doc.element_name(n) == Some("a")) else {continue};
++        let Some(link) = doc.attribute(anchor, "href").and_then(|href| destination(url, href)) else { continue };
++        let name = doc.text_content(anchor).unwrap_or_default();
++        if name.trim().is_empty() { continue; }
++        let desc = nodes.iter().copied().find(|&n| doc.element_name(n) == Some("p"))
++            .and_then(|n| doc.text_content(n)).unwrap_or_default();
++        count += 1;
++        out.push_str(&format!("<p>{count}. <a href=\"{}\">{}</a> · {}<br>{}</p>",
++            escape(link.as_str()), escape(name.trim()), escape(link.host_str().unwrap_or_default()),
++            escape(&desc.trim().chars().take(220).collect::<String>())));
++    }
++    if count == 0 { return None; }
++    if let Some(next) = doc.element_by_class("sb_pagN").and_then(|n| doc.attribute(n,"href"))
++        .and_then(|h| destination(url,h)).filter(|u| u.host_str()==Some("www.bing.com")) {
++        out.push_str(&format!("<p><a href=\"{}\">Halaman berikutnya</a></p>",escape(next.as_str())));
++    }
++    Some(out.into_bytes())
++}

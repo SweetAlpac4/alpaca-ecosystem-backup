@@ -1,0 +1,213 @@
+#!/usr/bin/python3
+import argparse
+import base64
+import tempfile
+import curses
+import os
+from pathlib import Path
+import pty
+import tty
+import random
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = Path.home()/'.local/share/nonton/usr'
+EXT = set('.mp4 .mkv .avi .mov .webm .m4v .flv .wmv .mpeg .mpg .ts .m2ts .3gp .ogv'.split())
+
+def find_player(output='kitty', root=ROOT, system=True):
+    """Probe the restored local copy first, then mpv on PATH."""
+    local = root / 'bin/mpv'
+    for exe in (local, shutil.which('mpv') if system else None):
+        if not exe or not os.access(exe, os.X_OK):
+            continue
+        env = os.environ.copy()
+        if exe == local:
+            lib = root / 'lib'
+            env['LD_LIBRARY_PATH'] = os.pathsep.join(map(str, [lib, *lib.glob('*-linux-*')]))
+        args = [str(exe), '--no-config']
+        if output == 'kitty':
+            args.extend(['--vo-kitty-width=16', '--vo-kitty-height=16'])
+        try:
+            info = subprocess.run(args + ['--vo=help'], env=env, capture_output=True, timeout=8)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        drivers = {line.split()[0] for line in info.stdout.splitlines() if line.strip()}
+        if info.returncode == 0 and (output is None or output.encode() in drivers):
+            return str(exe), env
+    return None
+
+def library(dirs):
+    files = {}
+    for folder in dirs:
+        for base, folders, names in os.walk(folder):
+            folders[:] = [d for d in folders if not d.startswith('.')]
+            for name in names:
+                p = Path(base)/name
+                if p.suffix.lower() in EXT and not name.startswith('.'):
+                    try:
+                        if p.is_file():
+                            files[p] = p.stat().st_mtime
+                    except OSError:
+                        pass
+    return sorted(files, key=files.get, reverse=True)
+
+def menu(win, files):
+    curses.curs_set(0)
+    curses.set_escdelay(50)
+    curses.use_default_colors()
+    curses.init_pair(1, curses.COLOR_CYAN, -1)
+    accent = curses.color_pair(1) | curses.A_BOLD
+    pos, query = 0, ''
+    while True:
+        h,w = win.getmaxyx()
+        size = max(1,h-5)
+        def line(y,s,style=0):
+            try:
+                win.addnstr(y,1,s,w-3,style)
+            except curses.error:
+                pass
+        win.erase()
+        hits = [p for p in files if query.lower() in p.name.lower()]
+        line(0, f'NONTON   {len(hits)} video',accent)
+        line(1, 'Cari judul  › '+query+'_', curses.A_BOLD)
+        start = max(0,pos-size+1)
+        for i,p in enumerate(hits[start:start+size],start):
+            line(i-start+3, (' ▶  ' if i==pos else '    ')+p.name+'    · '+p.parent.name,
+                 curses.A_REVERSE if i==pos else 0)
+        line(h-1,'↑↓ pilih   Enter putar   Esc keluar   │   Spasi jeda   ←→ lompat   q kembali',accent)
+        k = win.get_wch()
+        if k=='\x1b': return None
+        if k in ('\n','\r',curses.KEY_ENTER) and hits: return hits[pos]
+        if k in (curses.KEY_UP,curses.KEY_DOWN) and hits:
+            pos = (pos+(1 if k==curses.KEY_DOWN else -1))%len(hits)
+        elif k in ('\x7f','\b',curses.KEY_BACKSPACE):
+            query,pos=query[:-1],0
+        elif isinstance(k,str) and k.isprintable():
+            query,pos=query+k,0
+
+def geometry():
+    fmt='#{pane_left} #{pane_top} #{pane_width} #{pane_height} #{window_cell_width} #{window_cell_height} #{pane_in_mode} #{window_active}'
+    return tuple(map(int,subprocess.check_output(['tmux','display-message','-p','-t',os.environ['TMUX_PANE'],fmt]).split()))
+
+def panel(args,env):
+    # mpv's native clear targets every image. Give this video its own Kitty ID.
+    ident=random.randrange(10000000,20000000)
+    delete=f'\033_Ga=d,d=I,i={ident},q=2;\033\\'.encode()
+    out=sys.stdout.buffer
+    def wrap(data):
+        return b'\033Ptmux;'+data.replace(b'\033',b'\033\033')+b'\033\\'
+    geo=geometry()
+    _,_,cols,rows,cw,ch,_,_=geo
+    width = max(2, cols*(cw or 10))
+    height = max(2, rows*(ch or 20))
+    scale = min(1, (1920*1080/(width*height))**0.5)
+    args[1:1]=['--vo=kitty',f'--vo-kitty-width={max(2,int(width*scale))}',
+               f'--vo-kitty-height={max(2,int(height*scale))}']
+    out.write(b'\033[?1049h\033[?25l\033[2J')
+    out.flush()
+    # A private ring of RAM-backed files avoids streaming megabytes through tmux.
+    cache=tempfile.TemporaryDirectory(prefix='nonton-',dir='/dev/shm')
+    frame=0
+    proc=None
+    master,slave=pty.openpty()
+    tty.setraw(slave)
+    try:
+        proc=subprocess.Popen(args,env=env,stdout=slave)
+        os.close(slave)
+        slave=None
+        buf=b''
+        pending=bytearray()
+        check=0
+        visible=False
+        while True:
+            try:
+                chunk=os.read(master,65536)
+            except OSError as exc:
+                if exc.errno==5: break
+                raise
+            if not chunk: break
+            buf+=chunk
+            parts=buf.split(b'\033\\')
+            buf=parts.pop()
+            for part in parts:
+                packet=part.split(b'\033_G')[-1]
+                if packet.startswith(b'a=T,'):
+                    if time.monotonic()>=check:
+                        geo=geometry()
+                        check=time.monotonic()+0.5
+                    x,y,cols,rows,cw,ch,mode,active=geo
+                    visible=active and not mode
+                    sw,sh=map(int,re.search(rb',s=(\d+),v=(\d+)',packet).groups())
+                    ratio=sw*(ch or 20)/(sh*(cw or 10))
+                    c=max(1,min(cols,round(rows*ratio)))
+                    r=max(1,min(rows,round(cols/ratio)))
+                    cursor=f'\0337\033[{y+1+(rows-r)//2};{x+1+(cols-c)//2}H'.encode()
+                    pending=bytearray()
+                    header=f'a=T,t=f,i={ident},p=1,c={c},r={r},f=24,s={sw},v={sh},C=1,q=2;'.encode()
+                elif not packet.startswith(b'm='):
+                    continue
+                if visible:
+                    flags,data=packet.split(b';',1)
+                    pending.extend(data)
+                    if b'm=0' in flags:
+                        path=Path(cache.name)/str(frame%10)
+                        pixels=base64.b64decode(pending)
+                        if len(pixels)!=sw*sh*3: continue
+                        path.write_bytes(pixels)
+                        frame+=1
+                        command=b'\033_G'+header+base64.b64encode(bytes(path))+b'\033\\'
+                        out.write(wrap(cursor+command+b'\0338'))
+                        out.flush()
+        return proc.wait()
+    finally:
+        cache.cleanup()
+        os.close(master)
+        if slave is not None: os.close(slave)
+        if proc and proc.poll() is None:
+            proc.terminate()
+            proc.wait()
+        out.write(wrap(delete)+b'\033[?25h\033[?1049l')
+        out.flush()
+
+def play(p,opt):
+    in_panel = os.getenv('PINFETCH_GHOSTTY')=='1' and os.getenv('TMUX_PANE')
+    direct = not os.getenv('TMUX') and os.getenv('TERM') in ('xterm-ghostty','xterm-kitty')
+    output = 'kitty' if not opt.ascii and (in_panel or direct) else 'tct'
+    player = find_player(None if opt.window else output)
+    if not player:
+        raise SystemExit('mpv yang sesuai tidak ditemukan. Jalankan python3 apps/nonton/install.py '
+                         '--install-deps dari direktori backup atau coba nonton --ascii.')
+    exe,env = player
+    args=[exe,'--no-config','--really-quiet','--input-terminal=yes',
+          '--sub-auto=fuzzy','--osd-level=1','--save-position-on-quit','--',str(p.absolute())]
+    if opt.window:
+        args.insert(1,'--vo=gpu-next,gpu,xv,x11')
+    elif output == 'kitty' and in_panel:
+        return panel(args,env)
+    else:
+        args.insert(1,'--vo='+output)
+    return subprocess.call(args,env=env)
+
+def main():
+    parser=argparse.ArgumentParser(description='Putar video lokal. Spasi jeda, ←/→ lompat, 9/0 volume, m bisu, j subtitle, q kembali.')
+    parser.add_argument('path',nargs='?',type=Path,help='file atau folder (default Downloads dan Videos)')
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--ascii',action='store_true',help='mode blok warna ringan')
+    mode.add_argument('--window',action='store_true',help='buka jendela mpv')
+    opt=parser.parse_args()
+    if opt.path and opt.path.is_file():
+        return play(opt.path,opt)
+    files=library([opt.path] if opt.path else [Path.home()/'Downloads',Path.home()/'Videos'])
+    if not files: parser.error('Video tidak ditemukan.')
+    while p:=curses.wrapper(menu,files):
+        if play(p,opt):
+            input('Gagal memutar video. Tekan Enter untuk kembali.')
+
+if __name__=='__main__':
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
