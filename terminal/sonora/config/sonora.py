@@ -1,18 +1,19 @@
 """Sonora remote controls and the picker data exposed by its Flatpak CLI."""
 
-from contextlib import closing
-from dataclasses import dataclass
 import json
-from pathlib import Path
 import re
 import sqlite3
 import subprocess
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
 
 from gi.repository import Gio, GLib
 
-
-COMMAND = ("/usr/bin/flatpak", "run", "io.github.nolight132.sonora")
+FLATPAK_RUN = ("/usr/bin/flatpak", "run")
+APP_ID = "io.github.nolight132.sonora"
 PLAYER = "org.mpris.MediaPlayer2.Player"
+NOT_RUNNING = "Sonora belum berjalan"
 
 
 def call(bus, interface, method, parameters=None):
@@ -32,19 +33,23 @@ def get_status(bus):
         remote = Gio.DBusError.get_remote_error(error)
         if remote in ("org.freedesktop.DBus.Error.ServiceUnknown",
                       "org.freedesktop.DBus.Error.NameHasNoOwner"):
-            return None, "Sonora belum berjalan"
+            return None, NOT_RUNNING
         return None, "Menunggu respons Sonora…"
 
 
 def launch_sonora():
-    Gio.Subprocess.new(COMMAND, Gio.SubprocessFlags.STDOUT_SILENCE |
-                       Gio.SubprocessFlags.STDERR_SILENCE)
+    # Keep the player out of the pane's foreground process group on hangup.
+    Gio.Subprocess.new(("/usr/bin/setsid", *FLATPAK_RUN, APP_ID),
+                       Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)
 
 
 def cli(*args):
+    # Remote commands talk to the running player. A missing document portal
+    # mount would otherwise prevent Flatpak from even starting the CLI.
+    command = [*FLATPAK_RUN, "--no-documents-portal", APP_ID, "--json", *args]
     try:
         timeout = 62 if args[0] == "play" else 18
-        proc = subprocess.run([*COMMAND, "--json", *args], stdin=subprocess.DEVNULL,
+        proc = subprocess.run(command, stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise RuntimeError("Sonora terlalu lama merespons") from None
@@ -62,7 +67,7 @@ def _letter_spaced(text):
 
 
 def _cached_lines(track_id):
-    cache = Path.home() / ".var/app" / COMMAND[-1] / "cache/sonora/cache.sqlite"
+    cache = Path.home() / ".var/app" / APP_ID / "cache/sonora/cache.sqlite"
     try:
         with closing(sqlite3.connect(cache.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
             row = db.execute("SELECT value FROM lyrics WHERE key=?",

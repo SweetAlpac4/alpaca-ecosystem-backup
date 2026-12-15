@@ -13,6 +13,8 @@ flatpak run io.github.nolight132.sonora
 
 ## Kontrol Sonora dan panel tmux
 
+Saat Sonora tutup, kucing oren tidur di atas radio kaset. Tekan `o` atau klik **Buka Sonora** untuk beralih ke pemutar. Si oren ikut bernyanyi saat lagu diputar, lalu memejamkan mata dan sesekali mengintip saat dijeda. Lagu Radiohead punya suasana hujan tersendiri. Ukuran gambar mengikuti panel. Untuk maskot diam, jalankan `SONORA_REDUCED_MOTION=1 spotify-panel`.
+
 Pintasan Ctrl+B berlaku dalam sesi Pinfetch dengan modul terkait.
 
 | Tombol | Fungsi |
@@ -36,5 +38,6 @@ Di panel 47 × 28, progres lagu ada di samping sampul. Tampilan lirik memusatkan
 
 Jika Sonora menyediakan romanisasi, panel hanya menampilkan versi huruf Latin seperti romaji Jepang, pinyin Mandarin, atau romanisasi Korea. Baris tanpa romanisasi tetap memakai teks asli. Waktu tiap baris tetap mengikuti Sonora.
 
-- **Sonora** · Jalankan `~/.local/bin/spotify-panel` dari shell untuk melihat pesan kesalahan. Cek `flatpak run io.github.nolight132.sonora --help` untuk memastikan versi Sonora mendukung `search`, `playlist`, dan `lyrics`.
+- **Sonora** · Jalankan `~/.local/bin/spotify-panel` dari shell untuk melihat pesan kesalahan. Cek `flatpak run --no-documents-portal io.github.nolight132.sonora --help` untuk memastikan versi Sonora mendukung `search`, `playlist`, dan `lyrics`.
+- **Lirik** · Jika panel menampilkan “Gagal memuat lirik, mencoba lagi…”, panel akan mencoba lagi setelah 15 detik. Untuk memeriksa respons Sonora saat lagu diputar, jalankan `flatpak run --no-documents-portal io.github.nolight132.sonora --json lyrics`. Opsi ini membuat perintah panel tetap berfungsi saat portal dokumen Flatpak bermasalah.
 - **Spektrum** · Putar lagu di Sonora dan pastikan `pw-dump` serta `pw-record` tersedia. Batang bergerak mengikuti output Sonora dari bass sampai treble.

@@ -4,11 +4,11 @@
 import curses
 import locale
 import os
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from gi.repository import Gio, GLib
 
@@ -17,7 +17,6 @@ sys.path.insert(0, str(Path.home() / ".local/share/kitty-pinfetch"))
 import sonora
 from sonora_ui import View
 from sonora_wave import Wave
-
 
 CONTROLS = {" ": "PlayPause", "n": "Next", "b": "Previous",
             curses.KEY_RIGHT: "Next", curses.KEY_LEFT: "Previous"}
@@ -64,6 +63,8 @@ class Panel:
     def poll(self, now):
         state, self.status_note = sonora.get_status(self.bus)
         self.online = state is not None
+        if self.mode and self.status_note == sonora.NOT_RUNNING:
+            self.choose("escape")
         state = state or {}
         self.status = state.get("PlaybackStatus", "")
         self.position = max(0, state.get("Position", 0))
@@ -112,7 +113,7 @@ class Panel:
             except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as error:
                 message = str(error) if isinstance(error, RuntimeError) else "Gagal membaca data Sonora"
                 if name == "lyrics":
-                    self.lyric_note = "Lirik belum tersedia"
+                    self.lyric_note = "Gagal memuat lirik, mencoba lagi…"
                     self.lyric_retry = time.monotonic() + 15
                 elif name == "choices":
                     self.list_note = message

@@ -3,12 +3,15 @@
 import bisect
 import curses
 import os
-from pathlib import Path
 import secrets
 import unicodedata
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from wcwidth import wcwidth, wcswidth
+from sonora import NOT_RUNNING
+from sonora_nap import TAPE, Tabby
+from wcwidth import wcswidth, wcwidth
+
 try:
     from pinfetch import image
 except ImportError:
@@ -97,6 +100,7 @@ class View:
     def __init__(self, screen):
         self.screen = screen
         self.cover = Cover()
+        self.tabby = Tabby()
         self.rose = curses.A_BOLD
         self.muted = curses.A_DIM
         self.accent = curses.A_BOLD
@@ -173,29 +177,48 @@ class View:
         self.screen.refresh()
         self.cover.update(self.art)
 
+    def heading(self, app):
+        mascot_rows = 0
+        if app.online and self.width >= 40 and self.height >= 26:
+            mascot_rows = 7
+        elif app.online and self.width >= 30 and self.height >= 20:
+            mascot_rows = 5
+        top = mascot_rows - 3 if mascot_rows else int(self.height >= 23)
+        divider = mascot_rows - 1 if mascot_rows else top + 1
+        compact = mascot_rows == 5 and self.width < 36
+        self.put(top, self.left, "Sonora" if compact else "  Sonora", self.title, key="o")
+        status = {"Playing": "Memutar", "Paused": "Dijeda", "Stopped": "Berhenti"}
+        label = status.get(app.status, "Siap" if app.online else "Offline")
+        if self.width >= 22:
+            if not compact:
+                label = "● " + label
+            self.put(top, self.right - len(label), label, self.accent)
+        self.put(divider, self.left, "─" * self.width, self.muted)
+        artists = app.meta.get("xesam:artist") or ()
+        rainy = any(name.strip().casefold() == "radiohead" for name in artists)
+        if mascot_rows:
+            width = min(self.width, 41)
+            self.tabby.draw(self.screen, 0, self.left + (self.width - width) // 2,
+                            width, mascot_rows, app.status, rainy=rainy)
+        elif app.online:
+            face = " (=^o^=) ♪ " if app.status == "Playing" else " (=-.-=) "
+            self.center(divider, " (=T.T=) " if rainy else face, self.violet if rainy else self.rose)
+        return divider + 1
+
     def player(self, app):
         roomy = self.height >= 23
-        top = int(roomy)
-        self.put(top, self.left, "  Sonora", self.title, key="o")
-        status = {"Playing": "Memutar", "Paused": "Dijeda", "Stopped": "Berhenti"}
-        label = status.get(app.status, "Offline")
-        if self.width >= 22:
-            self.put(top, self.right - len(label) - 2, "● " + label, self.accent)
-        self.put(top + 1, self.left, "─" * self.width, self.muted)
-
-        if not app.online or not app.meta.get("xesam:title"):
-            mid = self.height // 2
-            if roomy:
-                self.center(mid - 4, "▂ ▅ ▃ ▇ ▄ ▆ ▂", self.rose)
+        top = self.heading(app)
+        if not app.online:
+            self.offline(top, app.status_note)
+            return
+        footer = self.height - (4 if roomy else 3)
+        if not app.meta.get("xesam:title"):
+            mid = (top + footer) // 2
             self.center(mid - 1, app.status_note or "Belum ada lagu", curses.A_BOLD)
             self.center(mid + 1, "  o  Buka Sonora ↗  ", self.selected, "o")
-            if not app.online:
-                self.shortcuts(self.height - 2, [("q", "Tutup", "q")])
-                return
         else:
-            self.track(app, top + 1 + int(roomy) + 1)
+            self.track(app, top + int(roomy), footer)
 
-        footer = self.height - 5 if roomy else self.height - 3
         if roomy:
             self.put(footer, self.left, "─" * self.width, self.muted)
         if self.width >= 38:
@@ -208,18 +231,34 @@ class View:
             self.shortcuts(footer + int(roomy), [("/", "Cari", "/"), ("p", "Playlist", "p")])
             self.shortcuts(self.height - 2, [("o", "Buka", "o"), ("q", "Tutup", "q")])
 
-    def track(self, app, top):
+    def offline(self, top, note):
+        button = self.height - (5 if self.height >= 20 else 4)
+        show_note = note and (note != NOT_RUNNING or self.width < 22)
+        end = button - (2 if show_note else 0)
+        rows = min(18, end - top - int(self.height >= 16))
+        width = min(41, self.width)
+        self.tabby.draw(self.screen, top + (end - top - rows) // 2,
+                        self.left + (self.width - width) // 2, width, rows)
+        if show_note:
+            self.center(button - 2, note, curses.A_BOLD)
+        label = "  o  Buka Sonora ↗  " if self.width >= 20 else " o Buka Sonora "
+        self.center(button, label, self.selected, "o")
+        self.shortcuts(self.height - 2, [("q", "Tutup", "q")])
+
+    def track(self, app, top, end):
         roomy = self.height >= 23
         size = min(11, max(5, self.height - 20), (self.width - 19) // 2)
         art = app.meta.get("mpris:artUrl", "")
-        show_art = bool(art and size >= 5 and self.height >= 18)
+        show_art = bool(image and art and size >= 5 and self.height >= 18)
         start = self.left
         rows = 5 if self.height >= 14 else 3
         if show_art:
-            cols = size * 2
-            self.art = (art, self.left, top, cols, size)
-            start += cols + 2
             rows = size
+            # Center the smaller cover in its slot so playback controls stay put.
+            cover = max(5, round(size * 0.7))
+            inset = size - cover
+            self.art = (art, self.left + inset, top + inset // 2, cover * 2, cover)
+            start += 2 * size + 2
         room = self.right - start
         title = wrap(app.meta["xesam:title"], room, 2 if rows >= 5 else 1)
         side_progress = show_art and rows >= 7 and room >= 19
@@ -242,7 +281,6 @@ class View:
             self.progress(progress, start if side_progress else self.left,
                           app.position, app.meta.get("mpris:length", 0))
         tabs = progress + 1 + int(roomy)
-        end = self.height - (5 if roomy else 3)
         if end - tabs < 2:
             return
         if self.width >= 26:
@@ -286,7 +324,7 @@ class View:
         for i, line in enumerate(main):
             self.center(top + i, line, self.title)
         # Show one phrase on each side, keeping space around the active line.
-        gap = int(end - start >= len(main) + 4)
+        gap = int(end - start >= len(main) + 6)
         before = top - gap
         after = top + len(main) + gap
         if index > 0 and before > start:
@@ -301,7 +339,12 @@ class View:
     def spectrum(self, app, start, end):
         mid = (start + end) // 2
         if app.status != "Playing":
-            self.center(mid, "Dijeda", self.muted)
+            if (app.status == "Paused" and self.width >= len(TAPE[0]) and end - start >= 6
+                    and curses.has_colors() and curses.COLORS >= 8):
+                self.tabby.draw_pixels(self.screen, mid - 2,
+                                       self.left + (self.width - len(TAPE[0])) // 2, TAPE)
+            else:
+                self.center(mid, "Dijeda" if app.status == "Paused" else "Berhenti", self.muted)
             return
         bar_width = 2 if self.width >= 32 else 1
         count = min(26, (self.width + 1) // (bar_width + 1))
