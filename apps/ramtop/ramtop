@@ -1,0 +1,562 @@
+#!/usr/bin/python3
+
+from collections import defaultdict
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import signal
+
+import cairo
+import gi
+
+gi.require_version("Gdk", "4.0")
+gi.require_version("Gtk", "4.0")
+gi.require_foreign("cairo")
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+
+
+PROC = Path("/proc")
+APP_NAMES = {
+    "firefox": "Firefox",
+    "ghostty": "Ghostty",
+    "gnome-shell": "GNOME Shell",
+    "gnome-software": "Ubuntu Software",
+    "localsearch-3": "LocalSearch",
+    "yapfast": "Yapfast",
+    "yapfast.appimage": "Yapfast",
+    "zapfast": "ZapFast",
+}
+STOPPABLE_APPS = {
+    "Codex", "Codex Business", "Firefox", "Ghostty", "Sonora",
+    "Ubuntu Software", "Yapfast", "ZapFast",
+}
+
+
+@dataclass(frozen=True)
+class AppProcess:
+    pid: int
+    started: int
+    pss: int
+    can_stop: bool
+
+
+def memory_totals():
+    fields = {}
+    for line in (PROC / "meminfo").read_text().splitlines():
+        field, _, value = line.partition(":")
+        if field in ("MemTotal", "MemAvailable"):
+            fields[field] = int(value.split()[0])
+    return fields["MemTotal"], fields["MemAvailable"]
+
+
+def application_name(executable, group):
+    name = executable.name.lower()
+    if name.startswith("codex"):
+        if ".codex-business" in executable.parts:
+            return "Codex Business"
+        return "Codex"
+    if name in APP_NAMES:
+        return APP_NAMES[name]
+    if "io.github.nolight132.sonora" in group:
+        return "Sonora"
+    return executable.name
+
+
+def start_time(process):
+    return int((process / "stat").read_text().rsplit(")", 1)[1].split()[19])
+
+
+def top_applications(limit=5):
+    apps = defaultdict(list)
+    uid = os.getuid()
+    own_pid = str(os.getpid())
+    for process in PROC.iterdir():
+        if not process.name.isdecimal() or process.name == own_pid:
+            continue
+        try:
+            if process.stat().st_uid != uid:
+                continue
+            started = start_time(process)
+            executable = (process / "exe").readlink()
+            group = (process / "cgroup").read_text().strip()
+            with (process / "smaps_rollup").open() as memory:
+                pss = next(
+                    (int(line.split()[1]) for line in memory if line.startswith("Pss:")),
+                    0,
+                )
+            if not pss or start_time(process) != started:
+                continue
+            name = application_name(executable, group)
+            scope = group.rsplit("/", 1)[-1]
+            can_stop = name in STOPPABLE_APPS or (
+                scope.startswith(("app-gnome-", "app-flatpak-", "snap."))
+                and scope.endswith(".scope")
+            )
+            apps[name].append(AppProcess(int(process.name), started, pss, can_stop))
+        except OSError:
+            # Processes can exit or become inaccessible during the snapshot.
+            continue
+    rows = [(name, sum(p.pss for p in processes), processes)
+            for name, processes in apps.items()]
+    return sorted(rows, key=lambda row: row[1], reverse=True)[:limit]
+
+
+def stop_processes(processes):
+    signalled = []
+    failures = 0
+    for process in sorted(processes, key=lambda process: process.pid):
+        if not process.can_stop or process.pid <= 1 or process.pid == os.getpid():
+            continue
+        try:
+            fd = os.pidfd_open(process.pid)
+            try:
+                path = PROC / str(process.pid)
+                if path.stat().st_uid != os.getuid() or start_time(path) != process.started:
+                    continue
+                signal.pidfd_send_signal(fd, signal.SIGTERM)
+                signalled.append(process)
+            finally:
+                os.close(fd)
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except OSError:
+            failures += 1
+    return signalled, failures
+
+
+def is_running(process):
+    try:
+        status = (PROC / str(process.pid) / "stat").read_text().rsplit(")", 1)[1].split()
+        return int(status[19]) == process.started and status[0] not in ("Z", "X")
+    except FileNotFoundError:
+        return False
+
+
+def format_memory(kib):
+    if kib >= 1024 ** 2:
+        value = f"{kib / 1024 ** 2:.1f}".replace(".", ",")
+        return f"{value} GiB"
+    return f"{round(kib / 1024)} MiB"
+
+
+# One drawing unit is one pixel of the tabby's coat.
+PIXEL = 4
+INK = "#462936"
+FUR = "#ffc481"
+STRIPE = "#e78a51"
+CREAM = "#ffedcd"
+PINK = "#ff9196"
+WHITE = "#fff8eb"
+
+
+def paint(context, color):
+    rgb = bytes.fromhex(color[1:])
+    context.set_source_rgb(*(value / 255 for value in rgb))
+
+
+def blocks(context, color, *rectangles):
+    paint(context, color)
+    for rectangle in rectangles:
+        context.rectangle(*rectangle)
+    context.fill()
+
+
+def sprite(context, x, y, pixels, colors):
+    for row, line in enumerate(pixels):
+        for column, code in enumerate(line):
+            if code != ".":
+                blocks(context, colors[code], (x + column, y + row, 1, 1))
+
+
+def pixel_box(context, x, y, width, height, color, corner=1):
+    blocks(context, color,
+           (x + corner, y, width - 2 * corner, height),
+           (x, y + corner, width, height - 2 * corner))
+
+
+# The outer edge is mirrored. Each step lists the start of a new horizontal band.
+EAR = [
+    (0, 12, 16), (1, 10, 19), (3, 9, 22), (5, 8, 25),
+    (7, 8, 28), (9, 7, 31),
+]
+FOREHEAD = [(11, 7), (14, 6), (16, 4), (18, 3), (21, 2)]
+
+
+def silhouette(width, height):
+    """Use the same stepped outline for painting and pointer hit testing."""
+    bottom = [(height - 8, 3), (height - 6, 4), (height - 5, 6),
+              (height - 4, 8), (height - 3, 12)]
+    spans = [(0, 22, 2, 1), (width - 2, 22, 2, 1), (1, 27, 1, 1), (width - 2, 27, 1, 1)]
+    for (y, left, right), end in zip(EAR, [*EAR[1:], FOREHEAD[0]]):
+        for x in (left, width - right):
+            spans.append((x, y, right - left, end[0] - y))
+    sides = FOREHEAD + bottom
+    for (y, left), (end, _) in zip(sides, sides[1:]):
+        spans.append((left, y, width - 2 * left, end - y))
+    for x in (13, width - 27):
+        spans.extend([(x, height - 3, 14, 2), (x + 2, height - 1, 10, 1)])
+    return spans
+
+
+def draw_tabby_side(context, middle, bottom):
+    # Apricot fur, the inside of the ear and the stripes on the cheek.
+    blocks(context, FUR, (12, 1, 4, 1), (11, 2, 8, 2), (10, 4, 12, 2),
+           (9, 6, 16, 2), (9, 8, 19, 2), (8, 10, 23, 2),
+           (8, 12, middle - 8, 3), (7, 15, middle - 7, 2),
+           (5, 17, middle - 5, 2), (4, 19, middle - 4, 3),
+           (3, 22, middle - 3, bottom - 31))
+    blocks(context, CREAM, (12, 1, 4, 1), (11, 2, 2, 2), (10, 4, 2, 2),
+           (9, 6, 2, 4), (8, 10, 1, 4), (31, 12, middle - 31, 1))
+    blocks(context, "#c86a53", (13, 5, 3, 2), (12, 7, 7, 2), (11, 9, 11, 5),
+           (10, 12, 15, 3))
+    blocks(context, PINK, (13, 7, 3, 2), (12, 9, 7, 2), (11, 11, 11, 4))
+    blocks(context, "#ffb3a2", (13, 10, 2, 2), (12, 12, 6, 2))
+    blocks(context, FUR, (10, 14, 6, 2), (14, 13, 3, 2), (20, 14, 6, 2))
+    blocks(context, STRIPE, (middle - 10, 12, 4, 2), (middle - 9, 14, 2, 1),
+           (middle - 2, 12, 2, 3), (middle - 1, 15, 1, 1),
+           (4, 20, 8, 2), (12, 20, 3, 1), (3, 24, 7, 2), (10, 24, 2, 1))
+    # A cream muzzle and glossy eyes.
+    blocks(context, CREAM, (middle - 6, 21, 6, 1), (middle - 8, 22, 8, 1),
+           (middle - 10, 23, 10, 4), (middle - 9, 27, 9, 2))
+    sprite(context, middle - 16, 17, [
+        ".###.", "##w##", "#ww##", "#####", "###b#", ".###."
+    ], {"#": INK, "w": WHITE, "b": "#93535a"})
+    blocks(context, "#f38a78", (middle - 23, 23, 8, 2))
+    blocks(context, "#ffb8a0", (middle - 22, 23, 2, 1), (middle - 19, 23, 1, 1))
+    blocks(context, INK, (middle - 5, 24, 1, 1), (middle - 4, 25, 3, 1),
+           (middle - 1, 24, 1, 1), (middle - 2, 22, 2, 1), (middle - 1, 23, 1, 1),
+           (middle - 2, 26, 1, 1), (middle - 1, 27, 1, 1))
+    blocks(context, PINK, (middle - 1, 25, 1, 2))
+    blocks(context, INK, (0, 22, 6, 1), (6, 23, 9, 1), (1, 27, 6, 1),
+           (7, 26, 8, 1))
+    # Soft shadow down the sides and a pair of feet at the base.
+    blocks(context, STRIPE, (3, 30, 2, bottom - 39),
+           (4, bottom - 9, middle - 4, 2), (5, bottom - 7, middle - 5, 1),
+           (7, bottom - 6, middle - 7, 1), (9, bottom - 5, middle - 9, 1))
+    blocks(context, FUR, (5, bottom - 9, middle - 5, 2))
+    for y in (37, (bottom + 24) // 2, bottom - 18):
+        blocks(context, "#cb7052", (3, y, 3, 2), (3, y + 2, 2, 1))
+    pixel_box(context, 13, bottom - 8, 14, 8, INK, 2)
+    pixel_box(context, 14, bottom - 7, 12, 6, CREAM, 1)
+    blocks(context, "#dc9271", (17, bottom - 3, 1, 2), (22, bottom - 3, 1, 2))
+
+
+def draw_frame(widget, context, width, height, panel_color):
+    context.set_antialias(cairo.ANTIALIAS_NONE)
+    context.scale(PIXEL, PIXEL)
+    width /= PIXEL
+    height /= PIXEL
+    spans = silhouette(width, height)
+    blocks(context, INK, *spans)
+    for flipped in (False, True):
+        context.save()
+        if flipped:
+            context.translate(width, 0)
+            context.scale(-1, 1)
+        draw_tabby_side(context, width / 2, height)
+        context.restore()
+
+    # The cat holds the display between its paws.
+    pixel_box(context, 6, 29, width - 12, height - 37, INK, 2)
+    pixel_box(context, 7, 30, width - 14, height - 39, CREAM)
+    pixel_box(context, 8, 31, width - 16, height - 41, panel_color)
+    for x in (19, width - 31):
+        sprite(context, x, 26, [
+            "...######...", ".##cccccc##.", "#ccwwwwwwcc#", "#cwwwwwwwwc#",
+            "#cwwwwwwwwc#", "#ccwswwswcc#", ".#ccsccscc#.", "..########..",
+        ], {"#": INK, "c": CREAM, "w": WHITE, "s": "#db9575"})
+
+
+def set_input_shape(widget, width, height):
+    spans = silhouette(width / PIXEL, height / PIXEL)
+    region = cairo.Region()
+    for x, y, w, h in spans:
+        region.union(cairo.RectangleInt(round(x * PIXEL), round(y * PIXEL),
+                                        round(w * PIXEL), round(h * PIXEL)))
+    widget.get_native().get_surface().set_input_region(region)
+
+
+def draw_kitten(widget, context, width, height, coat):
+    scale = min(width // 13, height // 10)
+    context.set_antialias(cairo.ANTIALIAS_NONE)
+    context.translate((width - 13 * scale) // 2, (height - 10 * scale) // 2)
+    context.scale(scale, scale)
+    sprite(context, 0, 0, [
+        ".##.......##.", ".#f##...##f#.", ".#pf#####fp#.", ".#ffffsffff#.",
+        "#fffffsfffff#", "#ff#fffff#ff#", "#ff#fwwwf#ff#", "#fppww#wwppf#",
+        ".##wwwwwww##.", "...#######...",
+    ], {"#": INK, "f": coat, "s": "#98645d", "p": PINK, "w": CREAM})
+
+
+def draw_meter(widget, context, width, height, fraction):
+    context.set_antialias(cairo.ANTIALIAS_NONE)
+    cells = 20
+    space = 3
+    step = (width + space) / cells
+    for index in range(cells):
+        left = round(index * step)
+        size = round((index + 1) * step) - left - space
+        blocks(context, "#75505a", (left, 0, size, height))
+        filled = round(size * min(1, max(0, fraction * cells - index)))
+        if filled:
+            blocks(context, "#ff927e", (left, 0, filled, height))
+            blocks(context, "#ffcb98", (left, 0, filled, 3))
+            blocks(context, "#dc6d71", (left, height - 3, filled, 3))
+
+
+def draw_cross(widget, context, width, height):
+    context.set_antialias(cairo.ANTIALIAS_NONE)
+    if widget.get_parent().has_css_class("dismiss"):
+        context.save()
+        context.translate((width - 54) // 2, (height - 30) // 2)
+        context.scale(2, 2)
+        for flipped in (False, True):
+            context.save()
+            if flipped:
+                context.translate(27, 0)
+                context.scale(-1, 1)
+            sprite(context, 0, 0, [
+                "..###......", ".#www##....", "#wppppp##..", "#wppppppp##",
+                "#wpppppppp#", "#pppppppsss", "#pppssspppp", "#pppppppppp",
+                "#pppppppppp", "#pppssspppp", "#sppppppsss", "#sppppppp##",
+                "#sspppp##..", ".#sss##....", "..###......",
+            ], {"#": INK, "p": PINK, "s": "#ce586a", "w": "#ffc6b9"})
+            context.restore()
+        pixel_box(context, 8, 2, 11, 11, INK, 1)
+        pixel_box(context, 9, 3, 9, 9, PINK, 1)
+        context.restore()
+    context.translate((width - 14) // 2, (height - 14) // 2)
+    context.scale(2, 2)
+    color = widget.get_color()
+    context.set_source_rgba(color.red, color.green, color.blue, color.alpha)
+    for row in range(7):
+        context.rectangle(row, row, 1, 1)
+        context.rectangle(6 - row, row, 1, 1)
+    context.fill()
+
+
+def cross_button(action, style):
+    width, height = (54, 34) if style == "dismiss" else (16, 16)
+    cross = Gtk.DrawingArea(content_width=width, content_height=height, can_target=False)
+    cross.set_draw_func(draw_cross)
+    button = Gtk.Button(child=cross, tooltip_text=action, css_classes=[style])
+    button.update_property([Gtk.AccessibleProperty.LABEL], [action])
+    return button
+
+
+def apply_style():
+    dark = Gio.Settings.new("org.gnome.desktop.interface").get_string("color-scheme") == "prefer-dark"
+    panel = "#352638" if dark else "#fff7e9"
+    colors = {
+        "ink": "#fff2df" if dark else "#482939",
+        "secondary": "#e1c4c5" if dark else "#795358",
+        "accent": "#ffbf94" if dark else "#a84239",
+        "line": "#584052" if dark else "#efd6c5",
+        "stop": "#ffb2ac" if dark else "#943b47",
+        "key": "#533746" if dark else "#ffe0cd",
+    }
+    palette = "\n".join(f"@define-color ram_{key} {value};" for key, value in colors.items())
+    provider = Gtk.CssProvider()
+    provider.load_from_string(palette + """
+        window.ramtop, window.ramtop:backdrop {
+            background: transparent; box-shadow: none; border: none; border-radius: 0;
+            font-family: "Ubuntu Sans", "Ubuntu", sans-serif; font-size: 15px;
+        }
+        .ramtop label { color: @ram_ink; }
+        .ramtop label.amount, .ramtop label.stat {
+            font-family: "Ubuntu Sans Mono", monospace; color: @ram_secondary;
+            font-size: 14px; font-weight: 500;
+        }
+        .ramtop label.percent {
+            font-family: "Ubuntu Sans Mono", monospace; color: @ram_accent;
+            font-weight: 800; font-size: 32px;
+        }
+        .ramtop label.heading { font-weight: 700; font-size: 16px; }
+        .ramtop label.notice { color: @ram_accent; font-size: 14px; }
+        .ramtop .app-row + .app-row { border-top: 1px solid @ram_line; }
+        .ramtop button {
+            padding: 0; border: none; box-shadow: none; text-shadow: none;
+            background: @ram_key; border-radius: 5px; min-height: 28px; min-width: 28px;
+            color: @ram_stop; outline-color: @ram_accent; outline-offset: 2px;
+        }
+        .ramtop button:hover, .ramtop button:active {
+            background: #ffa199; color: #462936;
+        }
+        .ramtop button.dismiss { background: transparent; color: #462936; }
+        .ramtop button.dismiss:hover { color: white; }
+        .ramtop button.choice { padding: 5px 16px; font-weight: bold; }
+        .ramtop button.danger { background: #ff9e91; }
+        .ramtop button.danger label, .ramtop button.choice:hover label { color: #462936; }
+        .ramtop button.danger:hover { background: #ffc096; }
+    """)
+    # Scope the override to Ramtop. Local GTK themes can paint an opaque window.
+    Gtk.StyleContext.add_provider_for_display(
+        Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1
+    )
+    return panel
+
+
+class RamtopWindow(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Ramtop", default_width=424,
+                         resizable=False, decorated=False)
+        self.add_css_class("ramtop")
+        frame = Gtk.Overlay()
+        self.set_child(frame)
+        background = Gtk.DrawingArea(can_target=False)
+        background.set_draw_func(draw_frame, apply_style())
+        background.connect("resize", set_input_shape)
+        frame.set_child(background)
+
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_start=50,
+                        margin_end=50, margin_top=138, margin_bottom=52)
+        frame.add_overlay(panel)
+        frame.set_measure_overlay(panel, True)
+
+        # The head is also the draggable title bar.
+        title = Gtk.WindowHandle(valign=Gtk.Align.START, height_request=134)
+        close = cross_button("Tutup Ramtop", "dismiss")
+        close.set_halign(Gtk.Align.END)
+        close.set_valign(Gtk.Align.START)
+        close.set_margin_end(41)
+        close.set_margin_top(51)
+        close.connect("clicked", lambda _button: self.close())
+        title.set_child(close)
+        frame.add_overlay(title)
+
+        keyboard = Gtk.EventControllerKey()
+        keyboard.connect("key-pressed", self.on_key)
+        self.add_controller(keyboard)
+        header = Gtk.Box(spacing=10)
+        header.append(Gtk.Label(label="RAM terpakai", xalign=0, hexpand=True, css_classes=["heading"]))
+        self.percent = Gtk.Label(css_classes=["percent"])
+        header.append(self.percent)
+        panel.append(header)
+        self.meter = Gtk.DrawingArea(content_height=16, margin_top=6, margin_bottom=8)
+        panel.append(self.meter)
+        totals = Gtk.Box(spacing=10)
+        self.usage = Gtk.Label(xalign=0, hexpand=True, css_classes=["stat"])
+        self.available = Gtk.Label(css_classes=["stat"])
+        totals.append(self.usage)
+        totals.append(self.available)
+        panel.append(totals)
+
+        self.pages = Gtk.Stack(margin_top=18)
+        panel.append(self.pages)
+        self.listing = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.pages.add_child(self.listing)
+        self.create_prompt()
+        self.show_snapshot()
+
+    def create_prompt(self):
+        self.prompt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
+                              valign=Gtk.Align.CENTER)
+        icon = Gtk.DrawingArea(content_height=50)
+        icon.set_draw_func(draw_kitten, FUR)
+        self.prompt.append(icon)
+        self.question = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER,
+                                  wrap_mode=Pango.WrapMode.WORD_CHAR, css_classes=["heading"])
+        self.prompt.append(self.question)
+        self.prompt.append(Gtk.Label(label="Pekerjaan yang belum disimpan bisa hilang.",
+                                      wrap=True, justify=Gtk.Justification.CENTER))
+        choices = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER, margin_top=6)
+        self.cancel = Gtk.Button(label="Batal", css_classes=["choice"])
+        self.cancel.connect("clicked", self.cancel_stop)
+        choices.append(self.cancel)
+        confirm = Gtk.Button(label="Hentikan", css_classes=["choice", "danger"])
+        confirm.connect("clicked", self.stop_selected)
+        choices.append(confirm)
+        self.prompt.append(choices)
+        self.pages.add_child(self.prompt)
+        self.selected = None
+
+    def on_key(self, _controller, key, _keycode, _modifiers):
+        if key != Gdk.KEY_Escape:
+            return False
+        if self.selected:
+            self.cancel_stop()
+        else:
+            self.close()
+        return True
+
+    def confirm_stop(self, button, name, processes):
+        self.selected = button, name, processes
+        self.question.set_label(f"Hentikan {name}?")
+        self.pages.set_visible_child(self.prompt)
+        self.cancel.grab_focus()
+
+    def cancel_stop(self, _button=None):
+        button, _, _ = self.selected
+        self.selected = None
+        self.pages.set_visible_child(self.listing)
+        button.grab_focus()
+
+    def stop_selected(self, _button):
+        _, name, processes = self.selected
+        self.selected = None
+        self.pages.set_visible_child(self.listing)
+        self.listing.set_sensitive(False)
+        signalled, failures = stop_processes(processes)
+
+        def refresh():
+            if self.get_visible():
+                if failures or any(is_running(p) for p in signalled):
+                    notice = f"Sebagian proses {name} belum berhenti."
+                elif signalled:
+                    notice = f"Proses {name} yang dipilih sudah berhenti."
+                else:
+                    notice = f"Proses {name} sudah tidak berjalan."
+                self.show_snapshot(notice)
+            return GLib.SOURCE_REMOVE
+
+        GLib.timeout_add(900, refresh)
+
+    def show_snapshot(self, notice=None):
+        total, available = memory_totals()
+        used = total - available
+        fraction = used / total
+        self.percent.set_label(f"{fraction:.0%}")
+        self.meter.set_draw_func(draw_meter, fraction)
+        self.usage.set_label(f"{format_memory(used)} / {format_memory(total)}")
+        self.available.set_label(f"{format_memory(available)} tersedia")
+
+        while child := self.listing.get_first_child():
+            self.listing.remove(child)
+        self.listing.set_sensitive(True)
+        self.listing.append(Gtk.Label(label="Aplikasi terberat", xalign=0, margin_bottom=6,
+                                      css_classes=["heading"]))
+        apps = top_applications()
+        if not apps:
+            self.listing.append(Gtk.Label(label="Data proses tidak tersedia.", xalign=0))
+        coats = [FUR, "#c6b4e8", "#9ecbc6", "#ffabab", "#e7d6bc"]
+        for (name, pss, processes), coat in zip(apps, coats):
+            row = Gtk.Box(spacing=10, height_request=40, css_classes=["app-row"])
+            kitten = Gtk.DrawingArea(content_width=26, can_target=False)
+            kitten.set_draw_func(draw_kitten, coat)
+            row.append(kitten)
+            label = Gtk.Label(label=name, xalign=0, hexpand=True, max_width_chars=20,
+                              ellipsize=Pango.EllipsizeMode.END)
+            row.append(label)
+            row.append(Gtk.Label(label=format_memory(pss), xalign=1, css_classes=["amount"]))
+            if any(process.can_stop for process in processes):
+                button = cross_button(f"Hentikan {name}", "stop")
+                button.set_valign(Gtk.Align.CENTER)
+                button.connect("clicked", self.confirm_stop, name, processes)
+                row.append(button)
+            else:
+                row.append(Gtk.Box(width_request=28))
+            self.listing.append(row)
+        if notice:
+            self.listing.append(Gtk.Label(label=notice, wrap=True, xalign=0,
+                                          margin_top=6, css_classes=["notice"]))
+
+
+def activate(app):
+    window = app.get_active_window() or RamtopWindow(app)
+    window.present()
+
+
+if __name__ == "__main__":
+    app = Gtk.Application(application_id="local.alpaca.Ramtop")
+    app.connect("activate", activate)
+    raise SystemExit(app.run())

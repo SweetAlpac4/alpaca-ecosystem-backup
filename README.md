@@ -2,7 +2,7 @@
 
 Ini setup terminal Linux yang kupakai sehari-hari. Di Ghostty, Pinfetch menampilkan info sistem di atas, Sonora memutar musik di kanan, dan kota kecil muncul saat prompt di kiri menganggur. Ada kucing di ketiga panel.
 
-Saat pindah laptop, pilih sendiri dari **10 modul**. Kamu bisa mengambil animasi Kota saja, memasang semua panel, atau membawa aplikasi tertentu. Modul yang dilewati tetap seperti semula.
+Saat pindah laptop, pilih sendiri dari **11 modul**. Kamu bisa mengambil animasi Kota saja, memasang semua panel, atau membawa aplikasi tertentu. Modul yang dilewati tetap seperti semula.
 
 [Isi backup](#isi-backup) · [Kebutuhan sistem](REQUIREMENTS.md) · [Pintasan](#pintasan-di-ghostty) · [Unduh sebagian](#unduh-sebagian-repo) · [Lisensi dan kredit](#lisensi-dan-kredit)
 
@@ -32,7 +32,7 @@ Setelah pemasangan, buka tab baru. Jika perintah belum dikenali, jalankan `expor
 
 ## Isi backup
 
-Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–10. Klik nama modul untuk petunjuk pemasangan, pengaturan, dan pemakaian.
+Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–11. Klik nama modul untuk petunjuk pemasangan, pengaturan, dan pemakaian.
 
 | No. | Modul | Isi | Coba setelah pemasangan |
 |---|---|---|---|
@@ -46,6 +46,7 @@ Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–10. Klik nama mod
 | 8 | [nonton](apps/nonton/) | Pemutar video mpv di panel, mode ASCII atau jendela terpisah | `nonton ~/Videos` |
 | 9 | [web](apps/web/) | Browser teks TextSurfer dan opsi Firefox | `web --version` |
 | 10 | [wa](apps/wa/) | WhatsApp lewat Send-rs dan pemilih emoji | `wa --mock` |
+| 11 | [ramtop](apps/ramtop/) | Popup kucing piksel untuk melihat RAM dan menghentikan aplikasi | `Ctrl+Alt+M` di GNOME atau `ramtop` |
 
 **Mayrell untuk Codex CLI** mengubah tampilan terminal bawaan Codex. Installer menyalin kit ke `~/.local/share/codex-mayrell/` dan membiarkan instalasi Codex saat ini tetap berjalan. Ikuti [panduan kompilasi, aktivasi dan rollback](apps/mayrell/#bangun-dan-aktifkan) untuk memakainya.
 

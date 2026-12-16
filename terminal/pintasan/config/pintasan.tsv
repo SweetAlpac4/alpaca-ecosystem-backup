@@ -16,6 +16,10 @@ Panel	pinfetch image FILE	Ganti GIF atau gambar panel atas
 Panel	pinfetch preview	Pratinjau Pinfetch di sini
 Panel	pinfetch doctor	Periksa instalasi Pinfetch
 Panel	pinfetch --help	Lihat semua perintah Pinfetch
+Ramtop	Ctrl+Alt+M	Buka popup RAM dan lima aplikasi terberat di GNOME
+Ramtop	ramtop	Buka popup RAM dari terminal
+Ramtop	× di baris aplikasi	Pilih Hentikan untuk menutup aplikasi atau Batal untuk kembali
+Ramtop	Esc	Batalkan konfirmasi atau tutup popup
 Sonora	o	Buka aplikasi Sonora
 Sonora	Spasi	Putar atau jeda musik
 Sonora	← / →	Lagu sebelumnya atau berikutnya

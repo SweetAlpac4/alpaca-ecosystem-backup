@@ -26,6 +26,7 @@ APPS = {
     "nonton": "Pemutar video mpv",
     "web": "Browser teks dan opsi Firefox",
     "wa": "WhatsApp dan pemilih emoji",
+    "ramtop": "Popup RAM kucing piksel dan pintasan Ctrl+Alt+M di GNOME",
 }
 COMPONENTS = {**TERMINAL, **APPS}
 GROUPS = {"terminal": TERMINAL, "apps": APPS}
@@ -91,6 +92,8 @@ def plan(selected, args, home):
         print("Pinfetch memperbarui blok startup Zsh di .zshrc.")
     if "mayrell" in selected:
         print("Mayrell menyalin kit saja. Aktivasi Codex dilakukan terpisah.")
+    if "ramtop" in selected and not args.home:
+        print("Ramtop mendaftarkan Ctrl+Alt+M jika tersedia di sesi GNOME.")
     if args.home:
         command += ["--home", str(home)]
     if args.install_deps:
@@ -261,8 +264,9 @@ def main():
     for app in APPS:
         if app not in selected:
             continue
-        command = [sys.executable, "-B", str(ROOT / "apps" / app / "install.py"),
-                   "--home", str(Path.home())]
+        command = [sys.executable, "-B", str(ROOT / "apps" / app / "install.py")]
+        if args.home:
+            command.extend(["--home", str(home)])
         if args.install_deps:
             command.append("--install-deps")
         print(f"Memulihkan {app}…", flush=True)

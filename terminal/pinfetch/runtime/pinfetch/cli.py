@@ -539,6 +539,9 @@ Everyday commands:
   pinfetch set KEY VALUE   change one setting, like: pinfetch set image_position right
   pinfetch preview         print the panel once, here
 
+Desktop shortcut (optional Ramtop module):
+  Ctrl+Alt+M               open the RAM monitor in GNOME (or run ramtop)
+
 Other:
   pinfetch remote on|off   turn kitty remote control on or off
   pinfetch doctor          check that everything is in place

@@ -33,7 +33,7 @@ class RestoreTests(unittest.TestCase):
         rc.chmod(0o600)
         result = self.install("--all")
         self.assertEqual(result.returncode, 0, result.stdout)
-        for name in ("catur", "kota", "latar", "pinfetch", "spotify-panel", "nonton", "web", "wa"):
+        for name in ("catur", "kota", "latar", "pinfetch", "spotify-panel", "nonton", "web", "wa", "ramtop"):
             self.assertTrue(os.access(self.bin / name, os.X_OK), name)
         self.assertTrue((self.home / ".local/share/codex-mayrell/patches/0.177.4.patch").is_file())
         self.assertEqual(rc.stat().st_mode & 0o777, 0o600)
@@ -171,7 +171,10 @@ class RestoreTests(unittest.TestCase):
         rows = lookup().splitlines()
         self.assertEqual({line.split()[0] for line in rows},
                          {"Panel", "Catur", "Kota", "Sonora", "Nonton", "Web", "Firefox",
-                          "WhatsApp", "tmux", "Ghostty"})
+                          "WhatsApp", "tmux", "Ghostty", "Ramtop"})
+        self.assertIn("Ctrl+Alt+M", lookup("ramtop"))
+        help_text = subprocess.check_output([self.bin / "pinfetch", "help"], env=self.env, text=True)
+        self.assertIn("Ctrl+Alt+M", help_text)
         self.assertIn("Ctrl+B → e", lookup("EMOJI", "whatsapp"))
         self.assertIn("subtitle", lookup("nonton", "subtitle"))
         self.assertIn("QR", lookup("qr"))
@@ -185,7 +188,7 @@ class RestoreTests(unittest.TestCase):
             self.assertEqual(list(self.home.iterdir()), [])
 
     def test_picker_checks_whole_selection_and_requires_confirmation(self):
-        for answers in ("", "\n", "semua\n", "2 4\nn\n", "1 typo\n\n", "0 11\n\n"):
+        for answers in ("", "\n", "semua\n", "2 4\nn\n", "1 typo\n\n", "0 12\n\n"):
             result = self.install("--pick", answers=answers)
             self.assertEqual(result.returncode, 0, result.stdout)
             self.assertEqual(list(self.home.iterdir()), [])
@@ -245,7 +248,7 @@ class RestoreTests(unittest.TestCase):
     def test_independent_modules(self):
         for name, command in (("kota", "kota"), ("ghostty", "latar"),
                               ("sonora", "spotify-panel"), ("pintasan", "pintasan"),
-                              ("pinfetch", "pinfetch")):
+                              ("pinfetch", "pinfetch"), ("ramtop", "ramtop")):
             with self.subTest(name=name):
                 home = self.home / name
                 result = self.install("--only", name, "--home", home)

@@ -66,6 +66,16 @@ sudo apt install bash util-linux libasound2t64 unicode-data fonts-noto-color-emo
 wa --mock
 ```
 
+## Ramtop
+
+[Ramtop](apps/ramtop/) memakai Linux dengan `/proc`, Python sistem, GTK 4 dan Cairo. Jalankan pemulihan dari sesi GNOME untuk mendaftarkan `Ctrl+Alt+M`. Di desktop lain, gunakan perintah `ramtop`.
+
+```sh
+sudo apt install python3-gi python3-cairo python3-gi-cairo gir1.2-gtk-4.0
+./restore.py --only ramtop
+ramtop
+```
+
 ## Ghostty
 
 Pasang Ghostty 1.4+ dan Nerd Font untuk ikon. Konfigurasi menjalankan `/usr/bin/zsh`. Perintah latar memakai procps.
