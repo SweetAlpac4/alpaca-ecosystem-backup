@@ -30,7 +30,17 @@ Tombol merah menutup jendela, kuning meminimalkan, dan hijau memperbesar atau me
 
 Aktivasi tombol bersifat opsional. Perintah `ladybird-controls apply` membuat peluncur pengguna dari berkas desktop Ladybird di mesin tujuan. Tutup semua jendela dan buka kembali dari menu aplikasi atau perintah `ladybird`. Menjalankan biner di `/opt` secara langsung melewati plugin.
 
-Jika arsitektur atau versi Qt berbeda, ikuti [petunjuk kompilasi](../../REQUIREMENTS.md#ladybird) sebelum mengaktifkan tombol. Pemulihan ulang mempertahankan biner plugin lokal. Jalankan `build.sh` untuk menerapkan perubahan kode C++ pada instalasi lama.
+Jika arsitektur atau versi Qt berbeda, ikuti [petunjuk kompilasi](../../REQUIREMENTS.md#ladybird) sebelum mengaktifkan tombol. Pemulihan memperbarui plugin bawaan versi sebelumnya dan mempertahankan hasil kompilasi lokal. Jalankan `build.sh` untuk memperbarui hasil kompilasi sendiri.
+
+## RAMtop dan hibernasi tab
+
+Pulihkan kedua modul dengan `./restore.py --only ladybird ramtop` lalu ikuti langkah aktivasi di atas. Plugin menambahkan ikon kucing di sebelah kanan bilah alamat jika `~/.local/bin/ramtop` tersedia. Tutup semua jendela dan buka ulang Ladybird setelah memperbarui plugin.
+
+- Klik kucing untuk membuka [RAMtop](../ramtop/). Tekan `F5` di RAMtop untuk memperbarui daftar aplikasi.
+- Klik kanan kucing untuk melihat total PSS dan jumlah proses Ladybird di akun Linux yang sama. Pilih **Atur hibernasi otomatis** untuk membuka pengaturan Memory pada profil default.
+- Klik kanan tab latar dan pilih **Hibernasi Tab**. Ini memakai aksi **Unload Tab** bawaan. Tab tetap ada dan dimuat ulang saat dipilih. Simpan isian penting sebelum hibernasi manual.
+
+Tema menetapkan hibernasi otomatis setelah 30 menit. Ladybird mengecualikan tab yang sedang memutar suara, mengunduh atau memiliki perubahan yang belum disimpan. Besarnya memori yang dilepas bergantung pada halaman dan penggunaan proses bersama.
 
 ## Kembali ke pengaturan awal
 

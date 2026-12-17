@@ -1,10 +1,17 @@
 // Ladybird's existing Qt buttons keep their native actions and accessibility.
 #include <QApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QGenericPlugin>
 #include <QHBoxLayout>
+#include <QLabel>
+#include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPointer>
+#include <QProcess>
 #include <QToolButton>
+#include <QWidgetAction>
 #include <array>
 
 namespace {
@@ -81,11 +88,95 @@ void place(QBoxLayout *row, QWidget *w, int index) {
     }
 }
 
+// Reuse the small kitten from Ramtop's art.rs at its original pixel scale.
+QIcon kitten() {
+    static const char *rows[] = {
+        ".##.......##.", ".#f##...##f#.", ".#pf#####fp#.", ".#ffffsffff#.",
+        "#fffffsfffff#", "#ff#fffff#ff#", "#ff#fwwwf#ff#", "#fppww#wwppf#",
+        ".##wwwwwww##.", "...#######..."
+    };
+    QPixmap pixels(26,20);
+    pixels.fill(Qt::transparent);
+    QPainter p(&pixels);
+    for (int y=0; y<10; ++y) for (int x=0; x<13; ++x) {
+        const char c = rows[y][x];
+        if (c == '.') continue;
+        p.fillRect(x*2,y*2,2,2,QColor::fromRgb(
+            c=='#' ? 0x462936 : c=='f' ? 0xffc481 : c=='s' ? 0x98645d :
+            c=='p' ? 0xff9196 : 0xffedcd));
+    }
+    p.end();
+    return QIcon(pixels);
+}
+
+void addMemoryButton(QWidget *bar) {
+    auto *row = qobject_cast<QHBoxLayout *>(bar->layout());
+    if (!row || bar->findChild<QToolButton *>("RoseRamtop")) return;
+    const auto path = QDir::homePath() + "/.local/bin/ramtop";
+    if (!QFileInfo(path).isExecutable()) return;
+    auto *cat = new QToolButton(bar);
+    cat->setObjectName("RoseRamtop");
+    cat->setAutoRaise(true);
+    cat->setAccessibleName("RAMtop");
+    cat->setToolTip("Buka RAMtop\nKlik kanan untuk memori Ladybird dan hibernasi tab");
+    cat->setFixedSize(34,28);
+    cat->setIconSize(QSize(26,20));
+    cat->setIcon(kitten());
+    auto *feedback = bar->findChild<QToolButton *>("LadybirdFeedbackButton");
+    row->insertWidget(feedback ? row->indexOf(feedback) : row->count(),cat);
+    auto open = [cat,path] {
+        if (!QProcess::startDetached(path,QStringList{}))
+            QMessageBox::warning(cat,"RAMtop","RAMtop tidak bisa dibuka.");
+    };
+    QObject::connect(cat,&QToolButton::clicked,cat,open);
+    cat->setContextMenuPolicy(Qt::CustomContextMenu);
+    auto *menu = new QMenu(cat);
+    auto *header = new QWidgetAction(menu);
+    auto *usage = new QLabel("Ladybird",menu);
+    usage->setTextFormat(Qt::PlainText);
+    usage->setContentsMargins(12,6,12,6);
+    usage->setMinimumWidth(245);
+    header->setDefaultWidget(usage);
+    header->setEnabled(false);
+    menu->addAction(header);
+    usage->setEnabled(true);
+    menu->addSeparator();
+    menu->addAction("Buka RAMtop",cat,open);
+    menu->addAction("Atur hibernasi otomatis…",cat,[]{
+        QProcess::startDetached(QCoreApplication::applicationFilePath(),{"about:settings#memory"});
+    });
+    // Snapshot on request only. Don't block the GUI or start a polling service.
+    auto *read = new QProcess(menu);
+    read->setProgram(path);
+    read->setArguments({"--ladybird"});
+    QObject::connect(read,&QProcess::finished,menu,[usage,read](int code,QProcess::ExitStatus status) {
+        auto value = QString::fromUtf8(read->readAllStandardOutput()).trimmed();
+        usage->setText(code == 0 && status == QProcess::NormalExit && !value.isEmpty()
+            ? "Ladybird · " + value : "Memori tidak tersedia");
+    });
+    QObject::connect(read,&QProcess::errorOccurred,menu,[usage]{usage->setText("Memori tidak tersedia");});
+    QObject::connect(cat,&QWidget::customContextMenuRequested,cat,[cat,read,menu,usage] {
+        usage->setText("Ladybird · Mengukur memori…");
+        if (read->state()==QProcess::NotRunning) read->start();
+        menu->popup(cat->mapToGlobal(QPoint(0,cat->height()+4)));
+    });
+}
+
 class ToolbarFilter final : public QObject {
     bool eventFilter(QObject *o, QEvent *e) override {
         if (e->type() != QEvent::Show || !o->isWidgetType()) return false;
         auto *g = static_cast<QWidget *>(o);
         auto name = g->objectName();
+        if (name == "LadybirdNavigationToolbar") addMemoryButton(g);
+        if (auto *menu = qobject_cast<QMenu *>(g)) {
+            // Keep the native action, eligibility checks and saved tab state.
+            for (auto *action : menu->actions()) {
+                if (action->text() == "&Unload Tab") {
+                    action->setText("☾  &Hibernasi Tab");
+                    action->setToolTip("Lepaskan memori hingga tab dibuka kembali");
+                }
+            }
+        }
         if (name != "LadybirdToolbarWindowControls" && name != "LadybirdTabStripWindowControls"
             && name != "LadybirdMenuBarWindowControls") return false;
         auto *row = qobject_cast<QHBoxLayout *>(g->layout());

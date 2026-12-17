@@ -47,7 +47,9 @@ Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–12. Klik nama mod
 | 9 | [web](apps/web/) | Browser teks TextSurfer dan opsi Firefox | `web --version` |
 | 10 | [wa](apps/wa/) | WhatsApp lewat Send-rs dan pemilih emoji | `wa --mock` |
 | 11 | [ramtop](apps/ramtop/) | Popup kucing piksel untuk melihat RAM dan menghentikan aplikasi | `Ctrl+Alt+M` di GNOME atau `ramtop` |
-| 12 | [ladybird](apps/ladybird/) | Tab baru Rosé Pine, motif Ghostty dan tombol ala macOS | Tutup Ladybird lalu jalankan `ladybird-rose apply` dan `ladybird-controls apply` |
+| 12 | [ladybird](apps/ladybird/) | Tab baru Rosé Pine, tombol ala macOS, hibernasi tab dan integrasi RAMtop | Tutup Ladybird lalu jalankan `ladybird-rose apply` dan `ladybird-controls apply` |
+
+Untuk memulihkan integrasi kedua aplikasi, jalankan `./restore.py --only ladybird ramtop` dan aktifkan Ladybird sesuai tabel. Klik kanan ikon kucing untuk melihat pemakaian RAM dan mengatur hibernasi otomatis.
 
 **Mayrell untuk Codex CLI** mengubah tampilan terminal bawaan Codex. Installer menyalin kit ke `~/.local/share/codex-mayrell/` dan membiarkan instalasi Codex saat ini tetap berjalan. Ikuti [panduan kompilasi, aktivasi dan rollback](apps/mayrell/#bangun-dan-aktifkan) untuk memakainya.
 
@@ -82,6 +84,12 @@ Untuk [sesi tiga panel](terminal/pinfetch/#contoh-sesi-lengkap), siapkan [depend
 | Uji pemasangan ke folder sementara | `./restore.py --all --home "$(mktemp -d)"` |
 
 Perintah `--only` dan `--all` langsung memasang pilihan. Restore standar berjalan luring setelah berkas modul diunduh. Opsi `--install-deps` mengizinkan Web dan Nonton mengunduh dependensi. Siapkan paket sistem dan aplikasi desktop secara terpisah.
+
+## Pencarian GNOME Software
+
+Untuk mencegah menu Super memanggil katalog GNOME Software saat mencari aplikasi, jalankan `./config/gnome-software-search.py disable` dari sesi GNOME. Gunakan `status` untuk memeriksa pilihan dan `enable` untuk mengizinkan katalog kembali.
+
+[Skrip ini](config/gnome-software-search.py) memakai Python sistem dan PyGObject (`python3-gi` di Ubuntu). Pengaturan ini opsional dan terpisah dari `restore.py --all`. Penyedia pencarian lain, peluncur aplikasi dan pemeriksaan pembaruan saat login tetap mengikuti pengaturan laptop.
 
 ## Unduh sebagian repo
 

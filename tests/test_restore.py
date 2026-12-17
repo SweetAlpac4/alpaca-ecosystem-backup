@@ -137,6 +137,20 @@ class RestoreTests(unittest.TestCase):
         subprocess.run([command, "rollback"], env=self.env, check=True)
         self.assertEqual(launcher.read_text(), "keep")
 
+    @unittest.skipUnless(platform.system() == "Linux" and platform.machine() == "x86_64", "Linux x86-64")
+    def test_ladybird_ramtop(self):
+        result = self.install("--only", "ramtop", "ladybird")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        command = self.bin / "ramtop"
+        report = subprocess.check_output([command, "--ladybird"], env=self.env, text=True, timeout=5)
+        self.assertRegex(report.strip(), r"^\d+(,\d+)? [MG]iB · \d+ proses$")
+        plugin = self.home / ".local/share/ladybird-rose/controls/plugins/generic/librosecontrols.so"
+        self.assertEqual(plugin.read_bytes(), (ROOT / "apps/ladybird/controls/plugins/generic/librosecontrols.so").read_bytes())
+        plugin.write_bytes(b"local build")
+        result = self.install("--only", "ladybird")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(plugin.read_bytes(), b"local build")
+
     def test_only_mayrell(self):
         result = self.install("--only", "mayrell")
         self.assertEqual(result.returncode, 0, result.stdout)

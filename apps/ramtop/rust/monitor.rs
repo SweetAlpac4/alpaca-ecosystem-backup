@@ -43,7 +43,20 @@ fn identity(dir: &Path) -> Option<(u64, u8)> {
     Some((fields.nth(18)?.parse().ok()?, status))
 }
 
+const LADYBIRD: &str = "/opt/ladybird/bin/ladybird";
+
+fn is_ladybird(exe: &Path) -> bool {
+    exe == Path::new(LADYBIRD)
+        || (exe.parent() == Some(Path::new("/opt/ladybird/libexec"))
+            && exe
+                .file_name()
+                .is_some_and(|name| name.as_encoded_bytes().starts_with(b"ladybird-")))
+}
+
 fn application(exe: &Path, group: &str) -> Option<String> {
+    if is_ladybird(exe) {
+        return Some("Ladybird".into());
+    }
     let raw = exe.file_name()?.to_string_lossy();
     let name = match raw.to_ascii_lowercase().as_str() {
         name if name.starts_with("codex") => {
@@ -79,20 +92,25 @@ fn inspect(dir: &Path, pid: i32, uid: u32) -> Option<(String, u64, Process)> {
     }
     let name = application(&exe, &group)?;
     let scope = group.trim().rsplit('/').next()?;
-    let can_stop = matches!(
-        name.as_str(),
-        "Codex"
-            | "Codex Business"
-            | "Firefox"
-            | "Ghostty"
-            | "Sonora"
-            | "Ubuntu Software"
-            | "Yapfast"
-            | "ZapFast"
-    ) || (scope.ends_with(".scope")
-        && ["app-gnome-", "app-flatpak-", "snap."]
-            .iter()
-            .any(|prefix| scope.starts_with(prefix)));
+    // Count helper memory, but let only the browser UI manage its children.
+    let can_stop = if name == "Ladybird" {
+        exe == Path::new(LADYBIRD)
+    } else {
+        matches!(
+            name.as_str(),
+            "Codex"
+                | "Codex Business"
+                | "Firefox"
+                | "Ghostty"
+                | "Sonora"
+                | "Ubuntu Software"
+                | "Yapfast"
+                | "ZapFast"
+        ) || (scope.ends_with(".scope")
+            && ["app-gnome-", "app-flatpak-", "snap."]
+                .iter()
+                .any(|prefix| scope.starts_with(prefix)))
+    };
     Some((
         name,
         pss,
@@ -102,6 +120,27 @@ fn inspect(dir: &Path, pid: i32, uid: u32) -> Option<(String, u64, Process)> {
             can_stop,
         },
     ))
+}
+
+pub fn ladybird_usage() -> io::Result<(u64, usize)> {
+    let uid = unsafe { getuid() };
+    let (mut pss, mut count) = (0, 0);
+    for entry in fs::read_dir("/proc")?.flatten() {
+        let Ok(pid) = entry.file_name().to_string_lossy().parse() else {
+            continue;
+        };
+        let path = entry.path();
+        if !fs::read_link(path.join("exe")).is_ok_and(|exe| is_ladybird(&exe)) {
+            continue;
+        }
+        if let Some((name, kib, _)) = inspect(&path, pid, uid) {
+            if name == "Ladybird" {
+                pss += kib;
+                count += 1;
+            }
+        }
+    }
+    Ok((pss, count))
 }
 
 pub fn snapshot() -> io::Result<(u64, u64, Vec<App>)> {

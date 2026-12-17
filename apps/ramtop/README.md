@@ -12,8 +12,11 @@ Installer memakai [versi Python](ramtop) pada arsitektur lain atau glibc yang le
 |---|---|
 | `Ctrl+Alt+M` di GNOME atau `ramtop` di terminal | Buka popup RAM. |
 | Seret kepala kucing | Pindahkan jendela. |
+| `F5` | Perbarui penggunaan memori dan daftar aplikasi saat tidak ada konfirmasi atau proses penghentian. |
 | × di baris aplikasi | Pilih **Hentikan** untuk mengirim SIGTERM ke proses aplikasi yang dipilih. Simpan pekerjaan dulu. |
 | `Esc` | Batalkan konfirmasi atau tutup popup. |
 | Pita di telinga | Tutup Ramtop. |
+
+Ramtop menggabungkan memori antarmuka dan proses pendukung Ladybird dalam satu baris. Gunakan `ramtop --ladybird` untuk melihat total PSS dan jumlah proses, termasuk ketika Ladybird berada di luar lima aplikasi terberat. Tombol × meminta konfirmasi untuk menghentikan aplikasi di seluruh profil yang terdeteksi. Untuk melepas satu tab, gunakan [hibernasi di Ladybird](../ladybird/#ramtop-dan-hibernasi-tab).
 
 Saat dipasang dari sesi GNOME, installer mendaftarkan `Ctrl+Alt+M` untuk `~/.local/bin/ramtop` dan menghormati pintasan khusus yang sudah terdaftar. Jika tombolnya sudah dipakai, pilih kombinasi lain di pengaturan keyboard. Opsi `--home` hanya menyalin peluncur ke direktori uji.

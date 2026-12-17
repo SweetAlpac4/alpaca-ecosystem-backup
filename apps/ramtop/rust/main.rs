@@ -315,6 +315,14 @@ unsafe extern "C" fn dismiss(_: Ptr, window: Ptr) {
 }
 
 unsafe extern "C" fn key(_: Ptr, keyval: u32, _code: u32, _mods: u32, data: Ptr) -> i32 {
+    if keyval == 0xffc2 {
+        // F5
+        let state = &mut *data.cast::<Window>();
+        if state.selected.is_none() && state.pending.is_none() {
+            state.refresh("");
+        }
+        return 1;
+    }
     if keyval != 0xff1b {
         return 0;
     }
@@ -405,11 +413,22 @@ unsafe extern "C" fn activate(app: Ptr, data: Ptr) {
         let state = Window::new(app);
         window = state.window;
         *data.cast::<Option<Box<Window>>>() = Some(state);
+    } else if let Some(state) = (&mut *data.cast::<Option<Box<Window>>>()).as_mut() {
+        if state.selected.is_none() && state.pending.is_none() {
+            state.refresh("");
+        }
     }
     gtk_window_present(window);
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--ladybird")) {
+        match monitor::ladybird_usage() {
+            Ok((pss, count)) => println!("{} · {} proses", memory(pss), count),
+            Err(_) => std::process::exit(1),
+        }
+        return;
+    }
     // Respect GTK's renderer choice. In explicit Cairo mode GTK can skip
     // initializing unused GPU drivers, including the software GL stack.
     if std::env::var("GSK_RENDERER").as_deref() == Ok("cairo")

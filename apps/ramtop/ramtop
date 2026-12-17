@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import signal
+import sys
 
 import cairo
 import gi
@@ -16,6 +17,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 
 PROC = Path("/proc")
+LADYBIRD = Path("/opt/ladybird/bin/ladybird")
 APP_NAMES = {
     "firefox": "Firefox",
     "ghostty": "Ghostty",
@@ -51,6 +53,10 @@ def memory_totals():
 
 def application_name(executable, group):
     name = executable.name.lower()
+    if executable == LADYBIRD or (
+        executable.parent == Path("/opt/ladybird/libexec") and name.startswith("ladybird-")
+    ):
+        return "Ladybird"
     if name.startswith("codex"):
         if ".codex-business" in executable.parts:
             return "Codex Business"
@@ -66,7 +72,7 @@ def start_time(process):
     return int((process / "stat").read_text().rsplit(")", 1)[1].split()[19])
 
 
-def top_applications(limit=5):
+def top_applications(limit=5, ladybird_only=False):
     apps = defaultdict(list)
     uid = os.getuid()
     own_pid = str(os.getpid())
@@ -78,6 +84,8 @@ def top_applications(limit=5):
                 continue
             started = start_time(process)
             executable = (process / "exe").readlink()
+            if ladybird_only and application_name(executable, "") != "Ladybird":
+                continue
             group = (process / "cgroup").read_text().strip()
             with (process / "smaps_rollup").open() as memory:
                 pss = next(
@@ -92,6 +100,8 @@ def top_applications(limit=5):
                 scope.startswith(("app-gnome-", "app-flatpak-", "snap."))
                 and scope.endswith(".scope")
             )
+            if name == "Ladybird":
+                can_stop = executable == LADYBIRD
             apps[name].append(AppProcess(int(process.name), started, pss, can_stop))
         except OSError:
             # Processes can exit or become inaccessible during the snapshot.
@@ -471,6 +481,10 @@ class RamtopWindow(Gtk.ApplicationWindow):
         self.selected = None
 
     def on_key(self, _controller, key, _keycode, _modifiers):
+        if key == Gdk.KEY_F5:
+            if not self.selected and self.listing.get_sensitive():
+                self.show_snapshot()
+            return True
         if key != Gdk.KEY_Escape:
             return False
         if self.selected:
@@ -552,11 +566,20 @@ class RamtopWindow(Gtk.ApplicationWindow):
 
 
 def activate(app):
-    window = app.get_active_window() or RamtopWindow(app)
+    window = app.get_active_window()
+    if window is None:
+        window = RamtopWindow(app)
+    elif not window.selected and window.listing.get_sensitive():
+        window.show_snapshot()
     window.present()
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--ladybird"]:
+        rows = top_applications(ladybird_only=True)
+        _, pss, processes = rows[0] if rows else ("Ladybird", 0, [])
+        print(f"{format_memory(pss)} · {len(processes)} proses")
+        raise SystemExit(0)
     app = Gtk.Application(application_id="local.alpaca.Ramtop")
     app.connect("activate", activate)
     raise SystemExit(app.run())

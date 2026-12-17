@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Salin tema Ladybird tanpa membuka profil atau mengaktifkan unit pengguna."""
 import argparse
+import hashlib
 import platform
 import shutil
 import tempfile
@@ -15,6 +16,8 @@ ASSETS = (
 UNITS = ("ladybird-rose.path", "ladybird-rose.service", "ladybird-tab.socket", "ladybird-tab@.service")
 CONTROLS = ("build.sh", "controls.cpp", "controls.json", "run")
 PLUGIN = "plugins/generic/librosecontrols.so"
+# Only upgrade the previous bundled build. Keep locally rebuilt Qt plugins.
+PREVIOUS_PLUGIN = "cabdafa1ce1061a0bfc67df7da8859e4cc8a5dad7e1ec375c243f643f05a80da"
 
 
 def restore(home):
@@ -22,8 +25,12 @@ def restore(home):
     files = {bin_dir / name: ROOT / name for name in ("ladybird-rose", "ladybird-controls")}
     controls = home / ".local/share/ladybird-rose/controls"
     files.update({controls / name: ROOT / "controls" / name for name in CONTROLS})
-    if platform.machine() == "x86_64" and not (controls / PLUGIN).exists():
-        files[controls / PLUGIN] = ROOT / "controls" / PLUGIN
+    plugin = controls / PLUGIN
+    if platform.machine() == "x86_64" and (
+        not plugin.exists() or (plugin.resolve() == plugin and plugin.is_file()
+                                and hashlib.sha256(plugin.read_bytes()).hexdigest() == PREVIOUS_PLUGIN)
+    ):
+        files[plugin] = ROOT / "controls" / PLUGIN
     files.update({home / ".local/share/ladybird-rose" / name: ROOT / "rose" / name for name in ASSETS})
     files.update({home / ".config/systemd/user" / name: ROOT / "systemd" / name for name in UNITS})
     for target, source in files.items():
