@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="id" class="@theme@">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Tab baru</title>
+<link rel="icon" href="rest.png">
+<style>
+:root {
+  color-scheme:dark;
+  --sky:#232136; --surface:#302d47; --line:#655686; --ink:#e0def4; --muted:#bcb5d5;
+  --rose:#f49bb1; --lilac:#c4a7e7; --aqua:#9ccfd8; --gold:#f6c177;
+}
+.mist {
+  color-scheme:light;
+  --sky:#b3aec8; --surface:#e4dff1; --line:#786c9e; --ink:#302a46; --muted:#504765;
+  --rose:#82123c; --lilac:#4c318b; --aqua:#164c66; --gold:#763325;
+}
+* { box-sizing:border-box }
+body {
+  margin:0; color:var(--ink); background:var(--sky) @pattern@ center top;
+  font:16px "Ubuntu Sans",Ubuntu,sans-serif; position:relative;
+  min-height:100vh; overflow-x:hidden;
+}
+main {
+  display:flex; align-items:center; justify-content:center; flex-direction:column;
+  min-height:370px; height:74vh; padding:0 18px;
+}
+#view { position:absolute; bottom:0; width:100%; height:clamp(28vh,22.63vw,37vh); overflow:hidden; pointer-events:none }
+#view img { display:block; width:100%; height:100%; object-fit:cover; object-position:43% bottom; image-rendering:pixelated }
+#top { display:flex; align-items:end; justify-content:center; gap:22px }
+time { font:bold clamp(64px,10vw,104px)/.88 "Ubuntu Mono","DejaVu Sans Mono",monospace; letter-spacing:-.045em }
+time b { color:var(--rose) }
+#cat { width:140px; height:80px; background:url(rest.png) no-repeat center / contain; image-rendering:pixelated }
+#cat:hover { background-image:url(walk.png) }
+#date { margin:18px 0 38px; color:var(--lilac); font-weight:500; letter-spacing:1.5px }
+form {
+  width:100%; max-width:580px; background:var(--surface); border:1px solid var(--line);
+  border-radius:19px; padding:7px 8px 7px 21px; display:flex; gap:15px; align-items:center;
+}
+form:focus-within { border-color:var(--lilac); outline:2px solid var(--line) }
+i,button { font:19px FontAwesome; color:var(--lilac) }
+input { font:inherit; color:inherit; background:transparent; flex:1; border:0; outline:none; min-width:0 }
+input::placeholder { color:var(--muted) }
+button {
+  background:var(--lilac); color:var(--sky); border:none; border-radius:12px;
+  width:42px; height:40px; cursor:pointer;
+}
+button:hover { background:var(--rose) }
+nav { display:flex; flex-wrap:wrap; justify-content:center; gap:10px 26px; margin-top:23px }
+a { padding:7px 4px; display:flex; align-items:center; gap:9px; color:inherit; text-decoration:none; font-size:15px }
+a:nth-child(2) i { color:var(--gold) }
+a:nth-child(3) i { color:var(--rose) }
+a:nth-child(4) i { color:var(--aqua) }
+a:hover { text-decoration:underline; text-underline-offset:5px }
+:focus-visible { outline-color:var(--rose) }
+@media (max-width:760px) {
+  #cat { width:96px; height:55px }
+  #top { gap:12px }
+  nav { gap:5px 16px }
+}
+@media (max-width:490px) {
+  nav { max-width:270px }
+  a { width:100px }
+  #date { margin-bottom:25px; font-size:14px }
+  form { padding-left:12px; gap:8px; font-size:14px }
+  #cat { width:80px; height:46px }
+  time { font-size:56px }
+}
+@media (max-height:580px) {
+  main { min-height:285px; height:78vh }
+  #date { margin:10px 0 16px }
+  time { font-size:54px }
+  #cat { width:84px; height:48px }
+  nav { margin-top:10px }
+  #view { position:relative; height:22vh }
+}
+</style>
+<main>
+  <div id="top">
+    <time><span id="h"></span><b>:</b><span id="m"></span></time>
+    <div id="cat" aria-hidden="true"></div>
+  </div>
+  <div id="date"></div>
+  <form role="search" action="https://search.brave.com/search" method="get">
+    <i aria-hidden="true">&#xf002;</i>
+    <input name="q" aria-label="Cari di Brave atau ketik alamat" placeholder="Cari di Brave atau ketik alamat" required autocomplete="off" spellcheck="false">
+    <button aria-label="Buka">&#xf061;</button>
+  </form>
+  <nav aria-label="Pintasan">
+    <a href="https://github.com/"><i aria-hidden="true">&#xf09b;</i>GitHub</a>
+    <a href="https://mail.google.com/"><i aria-hidden="true">&#xf0e0;</i>Gmail</a>
+    <a href="https://www.youtube.com/"><i aria-hidden="true">&#xf16a;</i>YouTube</a>
+    <a href="https://chatgpt.com/"><i aria-hidden="true">&#xf086;</i>ChatGPT</a>
+  </nav>
+</main>
+<div id="view"><img alt="" src="bay-@theme@.png"></div>
+<script>
+const days = "Minggu Senin Selasa Rabu Kamis Jumat Sabtu".split(" ");
+const months = "Januari Februari Maret April Mei Juni Juli Agustus September Oktober November Desember".split(" ");
+const byId = id => document.getElementById(id);
+let timer;
+function clock() {
+  clearTimeout(timer);
+  if (document.hidden) return;
+  const t = new Date();
+  const set = (id, value) => {
+    const el = byId(id);
+    if (el.textContent !== value) el.textContent = value;
+  };
+  set("h", String(t.getHours()).padStart(2, "0"));
+  set("m", String(t.getMinutes()).padStart(2, "0"));
+  set("date", days[t.getDay()] + ", " + t.getDate() + " " + months[t.getMonth()] + " " + t.getFullYear());
+  timer = setTimeout(clock, 60020 - Date.now() % 60000);
+}
+document.addEventListener("visibilitychange", clock);
+clock();
+const input = document.querySelector("input");
+document.addEventListener("keydown", e => {
+  if (e.key === "/" && !e.ctrlKey && !e.altKey && !e.metaKey && e.target !== input) {
+    e.preventDefault();
+    input.focus();
+  }
+});
+input.form.addEventListener("submit", e => {
+  const q = input.value.trim();
+  if (!q) return e.preventDefault();
+  let address = q;
+  if (/^(?:localhost|127\.0\.0\.1)(?::\d+)?(?:[/?#]|$)/i.test(q)) address = "http://" + q;
+  else if (/^(?:[\w-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]|$)/i.test(q)) address = "https://" + q;
+  if (!/^https?:\/\//i.test(address) || /\s/.test(q)) return;
+  try {
+    const target = new URL(address);
+    e.preventDefault();
+    location.assign(target.href);
+  } catch {}
+});
+</script>
+</html>

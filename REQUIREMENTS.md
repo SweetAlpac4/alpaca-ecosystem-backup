@@ -76,6 +76,10 @@ sudo apt install python3-gi python3-cairo python3-gi-cairo gir1.2-gtk-4.0
 ramtop
 ```
 
+## Ladybird
+
+[Ladybird Rosé Pine](apps/ladybird/) memerlukan Ladybird dengan profil `default`, Python 3, systemd pengguna, dan port lokal `127.0.0.1:27461` yang tersedia. Gunakan FontAwesome, Ubuntu Sans dan Ubuntu Mono untuk tampilan seperti pratinjau. Modul `ghostty` menyediakan berkas tema dan motif. Aset PNG sudah disertakan.
+
 ## Ghostty
 
 Pasang Ghostty 1.4+ dan Nerd Font untuk ikon. Konfigurasi menjalankan `/usr/bin/zsh`. Perintah latar memakai procps.

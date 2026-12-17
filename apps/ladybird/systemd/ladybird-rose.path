@@ -1,0 +1,9 @@
+[Unit]
+Description=Follow Ghostty theme changes for Ladybird
+
+[Path]
+PathChanged=%h/.config/ghostty/auto/theme.ghostty
+PathChanged=%h/.config/ghostty/auto/latar.ghostty
+
+[Install]
+WantedBy=default.target

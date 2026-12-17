@@ -27,6 +27,7 @@ APPS = {
     "web": "Browser teks dan opsi Firefox",
     "wa": "WhatsApp dan pemilih emoji",
     "ramtop": "Popup RAM kucing piksel dan pintasan Ctrl+Alt+M di GNOME",
+    "ladybird": "Tab baru Rosé Pine, aset Pinfetch dan sinkronisasi tema Ghostty",
 }
 COMPONENTS = {**TERMINAL, **APPS}
 GROUPS = {"terminal": TERMINAL, "apps": APPS}
@@ -92,6 +93,8 @@ def plan(selected, args, home):
         print("Pinfetch memperbarui blok startup Zsh di .zshrc.")
     if "mayrell" in selected:
         print("Mayrell menyalin kit saja. Aktivasi Codex dilakukan terpisah.")
+    if "ladybird" in selected:
+        print("Ladybird menyalin tema saja. Aktifkan dengan ladybird-rose apply setelah browser ditutup.")
     if "ramtop" in selected and not args.home:
         print("Ramtop mendaftarkan Ctrl+Alt+M jika tersedia di sesi GNOME.")
     if args.home:

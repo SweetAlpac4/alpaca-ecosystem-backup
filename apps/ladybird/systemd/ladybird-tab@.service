@@ -1,0 +1,12 @@
+[Unit]
+Description=Send the local Ladybird start page
+
+[Service]
+ExecStart=/usr/bin/python3 -ISB %h/.local/share/ladybird-rose/tab.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=true
+RuntimeMaxSec=4
+MemoryMax=32M
+TasksMax=1

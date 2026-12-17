@@ -1,4 +1,5 @@
 """Exercise the checkout as a new laptop without network or personal accounts."""
+import json
 import os
 import platform
 import shutil
@@ -73,6 +74,40 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(rc.read_text().count("# >>> kitty-pinfetch >>>"), 1)
         self.assertEqual(rc.read_text().count('bin/pinfetch" ghostty'), 1)
         self.assertEqual(len(list(self.home.glob(".local/state/backup/*"))), 2)
+
+    def test_ladybird(self):
+        result = self.install("--only", "ladybird")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(os.access(self.bin / "ladybird-rose", os.X_OK))
+        self.assertFalse((self.home / ".config/Ladybird").exists())
+        self.assertFalse((self.home / ".config/ghostty").exists())
+        self.assertTrue((self.home / ".config/systemd/user/ladybird-tab.socket").is_file())
+        kit = self.home / ".local/share/ladybird-rose"
+        cfg = self.home / ".config/Ladybird/Profiles/default/Settings.json"
+        cfg.parent.mkdir(parents=True)
+        original = {"newTabPageURL": "about:newtab", "appearance": {"colorTheme": "harbor"},
+                    "tabs": {"discardHiddenTabsAfterMinutes": 120, "verticalTabsEnabled": True}}
+        cfg.write_text(json.dumps(original))
+
+        def run(action):
+            subprocess.run([sys.executable, "-B", kit / "sync.py", action], check=True,
+                           env=dict(self.env, XDG_RUNTIME_DIR=str(self.home / "runtime")))
+
+        run("apply")
+        settings = json.loads(cfg.read_text())
+        self.assertEqual(settings["newTabPageURL"], "http://127.0.0.1:27461/")
+        self.assertEqual(settings["appearance"]["colorTheme"], "lavender")
+        self.assertEqual(settings["tabs"]["discardHiddenTabsAfterMinutes"], 30)
+        self.assertIn("data:image/png;base64,", (kit / "tab.html").read_text())
+        theme = self.home / ".config/ghostty/auto"
+        theme.mkdir(parents=True)
+        (theme / "theme.ghostty").write_text("theme = Rose Pine Mist")
+        (theme / "latar.ghostty").write_text("custom-shader = ../motif/kontur.glsl")
+        run("render")
+        self.assertIn("url(kontur-mist.png)", (kit / "index.html").read_text())
+        self.assertEqual(json.loads(cfg.read_text()), settings)
+        run("rollback")
+        self.assertEqual(json.loads(cfg.read_text()), original)
 
     def test_only_mayrell(self):
         result = self.install("--only", "mayrell")
