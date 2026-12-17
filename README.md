@@ -47,7 +47,7 @@ Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–12. Klik nama mod
 | 9 | [web](apps/web/) | Browser teks TextSurfer dan opsi Firefox | `web --version` |
 | 10 | [wa](apps/wa/) | WhatsApp lewat Send-rs dan pemilih emoji | `wa --mock` |
 | 11 | [ramtop](apps/ramtop/) | Popup kucing piksel untuk melihat RAM dan menghentikan aplikasi | `Ctrl+Alt+M` di GNOME atau `ramtop` |
-| 12 | [ladybird](apps/ladybird/) | Tab baru Rosé Pine dengan kota, kucing dan motif Ghostty | Tutup Ladybird lalu jalankan `ladybird-rose apply` |
+| 12 | [ladybird](apps/ladybird/) | Tab baru Rosé Pine, motif Ghostty dan tombol ala macOS | Tutup Ladybird lalu jalankan `ladybird-rose apply` dan `ladybird-controls apply` |
 
 **Mayrell untuk Codex CLI** mengubah tampilan terminal bawaan Codex. Installer menyalin kit ke `~/.local/share/codex-mayrell/` dan membiarkan instalasi Codex saat ini tetap berjalan. Ikuti [panduan kompilasi, aktivasi dan rollback](apps/mayrell/#bangun-dan-aktifkan) untuk memakainya.
 

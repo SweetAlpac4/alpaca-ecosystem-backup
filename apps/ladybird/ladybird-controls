@@ -1,0 +1,43 @@
+#!/usr/bin/python3
+"""Install or remove this user's Ladybird window controls."""
+from pathlib import Path
+import sys, subprocess, shutil
+
+home = Path.home()
+root = home/'.local/share/ladybird-rose/controls'
+desktop = 'org.ladybird.Ladybird.desktop'
+launcher = home/'.local/bin/ladybird'
+menu = home/'.local/share/applications'/desktop
+links = {launcher: root/'run', menu: root/desktop}
+action = sys.argv[1:] or ['status']
+if action == ['status']:
+    print('active' if all(k.is_symlink() and k.readlink()==v for k,v in links.items()) else 'inactive')
+    sys.exit(0)
+if action not in (['apply'], ['rollback']):
+    sys.exit('ladybird-controls [apply|rollback|status]')
+if action == ['apply']:
+    for k,v in links.items():
+        if k.is_symlink() and k.readlink()==v:
+            continue
+        if k.exists() or k.is_symlink():
+            sys.exit(f'Berkas sudah ada: {k}')
+    if not (root/'plugins/generic/librosecontrols.so').is_file():
+        sys.exit('Jalankan build.sh dulu.')
+    original = (Path('/usr/share/applications') / desktop).read_text()
+    command = 'Exec=/opt/ladybird/bin/ladybird'
+    if command not in original:
+        sys.exit('Peluncur sistem Ladybird berubah.')
+    executable = f'"{launcher}"' if ' ' in str(launcher) else str(launcher)
+    (root/desktop).write_text(original.replace(command, f'Exec={executable}'))
+    if shutil.which('desktop-file-validate'):
+        subprocess.run(['desktop-file-validate', root/desktop], check=True)
+    for k,v in links.items():
+        k.parent.mkdir(parents=True, exist_ok=True)
+        if not k.is_symlink():
+            k.symlink_to(v)
+else:
+    for k,v in links.items():
+        if k.is_symlink() and k.readlink()==v:
+            k.unlink()
+if shutil.which('update-desktop-database'):
+    subprocess.run(['update-desktop-database', menu.parent], check=True)

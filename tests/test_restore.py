@@ -109,6 +109,34 @@ class RestoreTests(unittest.TestCase):
         run("rollback")
         self.assertEqual(json.loads(cfg.read_text()), original)
 
+    def test_ladybird_controls(self):
+        result = self.install("--only", "ladybird")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        command = self.bin / "ladybird-controls"
+        kit = self.home / ".local/share/ladybird-rose/controls"
+        plugin = kit / "plugins/generic/librosecontrols.so"
+        for path in (command, kit / "run", kit / "build.sh"):
+            self.assertTrue(os.access(path, os.X_OK))
+        self.assertTrue((kit / "controls.cpp").is_file())
+        self.assertTrue((kit / "controls.json").is_file())
+        if platform.machine() == "x86_64":
+            self.assertEqual(plugin.read_bytes()[:4], b"\x7fELF")
+        launcher = self.bin / "ladybird"
+        self.assertFalse(launcher.exists())
+        desktop = "org.ladybird.Ladybird.desktop"
+        if plugin.exists() and (Path("/usr/share/applications") / desktop).exists():
+            menu = self.home / ".local/share/applications" / desktop
+            subprocess.run([command, "apply"], env=self.env, check=True)
+            self.assertEqual(launcher.resolve(), kit / "run")
+            self.assertIn(str(launcher), menu.read_text())
+            self.assertIn("--private", menu.read_text())
+            subprocess.run([command, "rollback"], env=self.env, check=True)
+            self.assertFalse(launcher.is_symlink())
+            self.assertFalse(menu.is_symlink())
+        launcher.write_text("keep")
+        subprocess.run([command, "rollback"], env=self.env, check=True)
+        self.assertEqual(launcher.read_text(), "keep")
+
     def test_only_mayrell(self):
         result = self.install("--only", "mayrell")
         self.assertEqual(result.returncode, 0, result.stdout)

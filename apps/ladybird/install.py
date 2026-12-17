@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Salin tema Ladybird tanpa membuka profil atau mengaktifkan unit pengguna."""
 import argparse
+import platform
 import shutil
 import tempfile
 from pathlib import Path
@@ -12,11 +13,17 @@ ASSETS = (
     "seigaiha-moon.png", "seigaiha-mist.png",
 )
 UNITS = ("ladybird-rose.path", "ladybird-rose.service", "ladybird-tab.socket", "ladybird-tab@.service")
+CONTROLS = ("build.sh", "controls.cpp", "controls.json", "run")
+PLUGIN = "plugins/generic/librosecontrols.so"
 
 
 def restore(home):
-    launcher = home / ".local/bin/ladybird-rose"
-    files = {launcher: ROOT / "ladybird-rose"}
+    bin_dir = home / ".local/bin"
+    files = {bin_dir / name: ROOT / name for name in ("ladybird-rose", "ladybird-controls")}
+    controls = home / ".local/share/ladybird-rose/controls"
+    files.update({controls / name: ROOT / "controls" / name for name in CONTROLS})
+    if platform.machine() == "x86_64" and not (controls / PLUGIN).exists():
+        files[controls / PLUGIN] = ROOT / "controls" / PLUGIN
     files.update({home / ".local/share/ladybird-rose" / name: ROOT / "rose" / name for name in ASSETS})
     files.update({home / ".config/systemd/user" / name: ROOT / "systemd" / name for name in UNITS})
     for target, source in files.items():
@@ -26,7 +33,7 @@ def restore(home):
             raise ValueError(f"Berkas modul tidak tersedia: {source}")
     backup = None
     for target, source in files.items():
-        mode = 0o755 if target == launcher else 0o644
+        mode = 0o755 if target.parent == bin_dir or target.name in ("build.sh", "run") else 0o644
         if target.exists():
             if target.read_bytes() == source.read_bytes() and (target.stat().st_mode & mode) == mode:
                 continue
@@ -47,6 +54,9 @@ def restore(home):
             staged.chmod(mode)
             staged.replace(target)
     print("Tema sudah disalin. Tutup Ladybird lalu jalankan ~/.local/bin/ladybird-rose apply.")
+    if not (controls / PLUGIN).is_file():
+        print(f"Kompilasi plugin tombol dengan {controls / 'build.sh'} sebelum aktivasi.")
+    print("Aktifkan tombol ala macOS dengan ~/.local/bin/ladybird-controls apply.")
 
 
 if __name__ == "__main__":

@@ -11,7 +11,9 @@ Pasang Ladybird dan buka sekali untuk membuat profil `default`. Tutup semua jend
 ```sh
 ./restore.py --only ladybird
 ~/.local/bin/ladybird-rose apply
+~/.local/bin/ladybird-controls apply
 ~/.local/bin/ladybird-rose status
+~/.local/bin/ladybird-controls status
 ```
 
 Gunakan `./restore.py --only ghostty ladybird` untuk membawa konfigurasi Ghostty juga. Lihat [kebutuhan sistem](../../REQUIREMENTS.md#ladybird).
@@ -20,6 +22,18 @@ Pemulihan hanya menyalin berkas tema, peluncur dan unit systemd. Perintah `apply
 
 Systemd menerima permintaan di `127.0.0.1:27461`. Setiap permintaan menjalankan proses singkat untuk mengirim halaman lokal. Ladybird bisa berbagi perender antartab baru. [Hasil pengujian RAM dan CPU](benchmark.md) mencakup satu, tiga dan lima tab.
 
+## Tombol jendela ala macOS
+
+![Ikon saat kursor berada di atas tombol](controls-hover.png)
+
+Tombol merah menutup jendela, kuning meminimalkan, dan hijau memperbesar atau mengembalikan ukuran. Plugin Qt memakai aksi bawaan Ladybird. Posisi kiri atas diuji dengan tab vertikal dan dekorasi jendela bawaan Ladybird.
+
+Aktivasi tombol bersifat opsional. Perintah `ladybird-controls apply` membuat peluncur pengguna dari berkas desktop Ladybird di mesin tujuan. Tutup semua jendela dan buka kembali dari menu aplikasi atau perintah `ladybird`. Menjalankan biner di `/opt` secara langsung melewati plugin.
+
+Jika arsitektur atau versi Qt berbeda, ikuti [petunjuk kompilasi](../../REQUIREMENTS.md#ladybird) sebelum mengaktifkan tombol. Pemulihan ulang mempertahankan biner plugin lokal. Jalankan `build.sh` untuk menerapkan perubahan kode C++ pada instalasi lama.
+
 ## Kembali ke pengaturan awal
+
+Untuk mengembalikan tombol asli, jalankan `~/.local/bin/ladybird-controls rollback` lalu buka ulang Ladybird. Tema tab baru tetap aktif.
 
 Tutup Ladybird dan jalankan `~/.local/bin/ladybird-rose rollback`. Perintah ini menonaktifkan unit tema dan mengembalikan tiga nilai dari `~/.local/state/ladybird-rose/original.json` selama nilainya masih sesuai dengan tema. Perubahan manual lain tetap tersimpan.

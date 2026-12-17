@@ -1,0 +1,137 @@
+// Ladybird's existing Qt buttons keep their native actions and accessibility.
+#include <QApplication>
+#include <QGenericPlugin>
+#include <QHBoxLayout>
+#include <QPainter>
+#include <QPointer>
+#include <QToolButton>
+#include <array>
+
+namespace {
+enum Action { Close, Minimize, Zoom };
+class Lights final : public QObject {
+    std::array<QPointer<QToolButton>, 3> buttons;
+    QWidget *group;
+    bool hover = false;
+
+    void paint(QToolButton *b, int action) {
+        static constexpr QRgb colors[] = {0xff5f57, 0xfebc2e, 0x28c840};
+        QPainter p(b);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.translate(b->width()/2., b->height()/2.);
+        QColor fill = QColor::fromRgb(colors[action]);
+        if (!b->isEnabled()) fill = QColor(145,145,150);
+        if (b->isDown()) fill = fill.darker(125);
+        p.setPen(QPen(fill.darker(114), .7));
+        p.setBrush(fill);
+        p.drawEllipse(QPointF(0,0), 6.2, 6.2);
+        if (b->hasFocus() && b->focusPolicy() != Qt::NoFocus) {
+            p.setPen(QPen(b->palette().highlight(), 1));
+            p.setBrush(Qt::NoBrush);
+            p.drawEllipse(QPointF(0,0), 8, 8);
+        }
+        if ((!hover && !b->underMouse()) || !b->isEnabled()) return;
+        const QColor ink = fill.darker(275);
+        p.setPen(QPen(ink, 1.35, Qt::SolidLine, Qt::RoundCap));
+        if (action == Close) {
+            p.drawLine(QPointF(-2.45,-2.45), QPointF(2.45,2.45));
+            p.drawLine(QPointF(-2.45,2.45), QPointF(2.45,-2.45));
+        } else if (action == Minimize) {
+            p.drawLine(QPointF(-3.2,0), QPointF(3.2,0));
+        } else {
+            p.setPen(Qt::NoPen);
+            p.setBrush(ink);
+            for (int i = 0; i < 2; ++i) {
+                if (b->window()->isMaximized())
+                    p.drawPolygon(QPolygonF{{-.6,-.6},{-.6,-4},{-4,-.6}});
+                else
+                    p.drawPolygon(QPolygonF{{-3,-3},{1.5,-3},{-3,1.5}});
+                p.rotate(180);
+            }
+        }
+    }
+    bool eventFilter(QObject *o, QEvent *e) override {
+        if (o == group) {
+            if (e->type() == QEvent::Enter || e->type() == QEvent::Leave) {
+                hover = e->type() == QEvent::Enter;
+                for (auto &b : buttons) if (b) b->update();
+            }
+        } else if (e->type() == QEvent::Paint) {
+            for (int i=0; i<3; ++i) if (buttons[i] == o) {
+                paint(buttons[i], i);
+                return true;
+            }
+        }
+        return false;
+    }
+public:
+    Lights(QWidget *g, QToolButton *close, QToolButton *mini, QToolButton *zoom)
+        : QObject(g), buttons{close, mini, zoom}, group(g) {
+        g->installEventFilter(this);
+        for (auto &b : buttons) b->installEventFilter(this);
+    }
+};
+
+void place(QBoxLayout *row, QWidget *w, int index) {
+    const int old = row->indexOf(w);
+    if (old >= 0 && old != index) {
+        const int stretch = row->stretch(old);
+        row->insertItem(index, row->takeAt(old));
+        row->setStretch(index, stretch);
+    }
+}
+
+class ToolbarFilter final : public QObject {
+    bool eventFilter(QObject *o, QEvent *e) override {
+        if (e->type() != QEvent::Show || !o->isWidgetType()) return false;
+        auto *g = static_cast<QWidget *>(o);
+        auto name = g->objectName();
+        if (name != "LadybirdToolbarWindowControls" && name != "LadybirdTabStripWindowControls"
+            && name != "LadybirdMenuBarWindowControls") return false;
+        auto *row = qobject_cast<QHBoxLayout *>(g->layout());
+        if (!row || row->count() != 3) return false;
+        QToolButton *close=nullptr, *mini=nullptr, *zoom=nullptr;
+        for (int i=0; i<3; ++i) {
+            auto *b = qobject_cast<QToolButton *>(row->itemAt(i)->widget());
+            if (!b) return false;
+            if (b->objectName() == "LadybirdCloseWindowButton") close=b;
+            else if (b->toolTip()=="Minimize") mini=b;
+            else if (b->toolTip()=="Maximize" || b->toolTip()=="Restore") zoom=b;
+        }
+        if (!close || !mini || !zoom) return false;
+        if (!g->property("roseControls").toBool()) {
+            new Lights(g, close, mini, zoom);
+            g->setProperty("roseControls",true);
+        }
+        place(row,close,0);
+        place(row,mini,1);
+        for (auto *b : {close, mini, zoom}) b->setFixedWidth(21);
+        row->setSpacing(0);
+        row->setContentsMargins(3,0,5,0);
+        g->setFixedWidth(71);
+        auto *bar=g->parentWidget();
+        if (bar && name=="LadybirdToolbarWindowControls") {
+            auto *outer = qobject_cast<QHBoxLayout *>(bar->layout());
+            if (outer && outer->indexOf(g)>=0) {
+                place(outer,g,0);
+                auto *rule=bar->findChild<QWidget *>("LadybirdToolbarWindowControlsSeparator",Qt::FindDirectChildrenOnly);
+                if (rule) place(outer,rule,1);
+            }
+        }
+        return false;
+    }
+};
+}
+
+class RosePlugin final : public QGenericPlugin {
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID QGenericPluginFactoryInterface_iid FILE "controls.json")
+public:
+    QObject *create(const QString &, const QString &) override {
+        if (!QCoreApplication::applicationFilePath().endsWith("/ladybird")) return nullptr;
+        auto *filter=new ToolbarFilter;
+        qApp->installEventFilter(filter);
+        return filter;
+    }
+};
+#include "controls.moc"
