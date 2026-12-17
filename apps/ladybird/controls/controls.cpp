@@ -14,6 +14,7 @@
 #include <QToolButton>
 #include <QWidgetAction>
 #include <array>
+#include "sleep.h"
 
 namespace {
 enum Action { Close, Minimize, Zoom };
@@ -110,7 +111,7 @@ QIcon kitten() {
     return QIcon(pixels);
 }
 
-void addMemoryButton(QWidget *bar) {
+void addMemoryButton(QWidget *bar, Rose::Sleep &sleep) {
     auto *row = qobject_cast<QHBoxLayout *>(bar->layout());
     if (!row || bar->findChild<QToolButton *>("RoseRamtop")) return;
     const auto path = QDir::homePath() + "/.local/bin/ramtop";
@@ -146,6 +147,7 @@ void addMemoryButton(QWidget *bar) {
     menu->addAction("Atur hibernasi otomatis…",cat,[]{
         QProcess::startDetached(QCoreApplication::applicationFilePath(),{"about:settings#memory"});
     });
+    sleep.addOption(menu);
     // Snapshot on request only. Don't block the GUI or start a polling service.
     auto *read = new QProcess(menu);
     read->setProgram(path);
@@ -252,11 +254,13 @@ void prepareHibernation(QMenu *menu) {
 }
 
 class ToolbarFilter final : public QObject {
+    Rose::Sleep sleep;
     bool eventFilter(QObject *o, QEvent *e) override {
         if (e->type() != QEvent::Show || !o->isWidgetType()) return false;
         auto *g = static_cast<QWidget *>(o);
         auto name = g->objectName();
-        if (name == "LadybirdNavigationToolbar") addMemoryButton(g);
+        if (name == "LadybirdNavigationToolbar") addMemoryButton(g,sleep);
+        if (auto *tabs=qobject_cast<QTabBar *>(g)) sleep.attach(tabs);
         if (auto *menu = qobject_cast<QMenu *>(g)) prepareHibernation(menu);
         if (name != "LadybirdToolbarWindowControls" && name != "LadybirdTabStripWindowControls"
             && name != "LadybirdMenuBarWindowControls") return false;

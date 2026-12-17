@@ -43,7 +43,23 @@ Pulihkan kedua modul dengan `./restore.py --only ladybird ramtop` lalu ikuti lan
 
 Ladybird memeriksa [perubahan halaman dan proses bersama](https://github.com/LadybirdBrowser/ladybird/blob/2026.51.0/Libraries/LibWebView/ViewImplementation.cpp#L790-L958). Satu proses dapat melayani beberapa tab di situs yang sama. Hibernasi manual bisa melepas seluruh kelompok tersebut sekaligus. Plugin mempertahankan pemeriksaan bawaan dan menampilkan jumlah tab lain yang ikut dilepas.
 
-Tema menetapkan hibernasi otomatis setelah 30 menit. Ladybird mengecualikan tab yang sedang memutar suara, mengunduh atau memiliki perubahan yang belum disimpan. Besarnya memori yang dilepas bergantung pada halaman dan penggunaan proses bersama.
+### Hibernasi adaptif
+
+Klik kanan kucing untuk melihat batas waktu dan mengaktifkan atau menonaktifkan **Hibernasi adaptif**. Pilihan ini aktif secara default. Plugin membaca `MemAvailable` dan `MemTotal` dari `/proc/meminfo` setiap 30 detik selama ada tab latar yang masih dimuat. Semua jendela berbagi satu timer. Tidak ada daemon tambahan.
+
+| RAM tersedia saat menurun | Batas waktu tab latar untuk tema ini |
+|---|---|
+| Di atas 20% | 30 menit sesuai pengaturan Ladybird |
+| Di atas 10% hingga 20% | 15 menit |
+| 10% atau kurang | 5 menit |
+
+Plugin menunggu dua pembacaan berurutan di tingkat yang sama dan mencoba paling banyak satu tab setiap 30 detik. Saat RAM pulih, batas naik kembali pada 13% dan 23% agar fluktuasi kecil tidak sering mengubah mode. Jika waktu bawaan lebih pendek, Ladybird tetap mengaturnya. Nilai nol, profil sementara dan peluncuran dengan `--profile` menonaktifkan percepatan ini. Pilihan tersimpan di `~/.config/ladybird-rose/controls.ini`. Pengaturan profil browser tidak diubah.
+
+Plugin memakai aksi **Unload Tab** untuk satu tab latar yang lolos pemeriksaan Ladybird. Tab aktif, tab bersemat, tab dengan perubahan yang terdeteksi dan aksi yang akan melepas beberapa tab sekaligus dilewati. Jika indikator suara, mikrofon, kamera atau lokasi terdeteksi, plugin menunda hibernasi adaptif di semua jendela. [Mekanisme bawaan Ladybird](https://github.com/LadybirdBrowser/ladybird/blob/2026.51.0/Libraries/LibWebView/TabDiscarder.cpp) tetap berjalan secara terpisah, termasuk saat memori kritis. Untuk pekerjaan latar yang harus terus berjalan, sematkan tab.
+
+### Penanda tidur
+
+Bulan sabit dan bintang muncul pada ikon tab yang belum dimuat atau sudah dilepas, termasuk saat bilah vertikal diciutkan. Pilih tab untuk memuat halaman dan mengembalikan ikon situs. Penanda tetap berfungsi jika mode adaptif dimatikan. [Lihat hasil uji](benchmark.md#hibernasi-adaptif).
 
 ## Kembali ke pengaturan awal
 

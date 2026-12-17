@@ -18,3 +18,18 @@ Pada putaran terpisah dengan lima halaman HTTP sederhana di port berbeda, ambang
 Tab baru memakai alamat lokal http://127.0.0.1:27461/ agar Ladybird bisa berbagi perender tanpa mengubah kebijakan perOrigin. Soket systemd hanya mendengarkan loopback. Aset disertakan dalam HTML statis. Proses Python hanya berjalan saat diperlukan. Jam diperbarui per menit saat halaman terlihat.
 
 Setelah Ladybird ditutup sepenuhnya, gunakan `ladybird-rose rollback` untuk memulihkan pengaturan dan menonaktifkan unit lokal. Gunakan `ladybird-rose apply` untuk memasang ulang. Perintah `ladybird-rose status` memeriksa pemantau tema dan soket. Cadangan awal ada di `original.json`.
+
+## Hibernasi adaptif
+
+Tiga halaman lokal dengan port berbeda, satu aktif dan dua di latar. Profil Xvfb terpisah untuk tiap skenario. Versi uji membaca nilai RAM simulasi dari berkas dan mempercepat satu menit menjadi satu detik. Pemeriksaan dilakukan setiap detik. Nilai berikut berasal dari sampel terakhir tiap tahap, dengan PSS seluruh proses pada profil uji. Besarnya penghematan bergantung pada situs dan proses bersama.
+
+| RAM tersedia | PSS awal (MiB) | PSS akhir (MiB) | Proses awal → akhir |
+|---|---:|---:|---:|
+| 28% | 364,62 | 365,31 | 10 → 10 |
+| 16% | 356,67 | 273,35 | 10 → 8 |
+| 9% | 363,57 | 275,26 | 10 → 8 |
+| 9%, waktu bawaan nol | 364,90 | 365,58 | 10 → 10 |
+
+Pada 9%, memilih kembali satu tab tidur menaikkan jumlah proses menjadi 9 dan PSS menjadi 337,83 MiB. Uji terpisah dengan keluaran audio virtual mempertahankan 11 proses selama audio diputar. Pada uji formulir, tab dengan ketikan tetap dimuat sementara tab latar lain dilepas. Biner distribusi memakai waktu sebenarnya dan membaca langsung dari Linux.
+
+Pada uji biner distribusi dengan batas bawaan satu menit di profil sementara untuk pengujian, Ladybird melaporkan pelepasan dua tab. Kedua tab menampilkan bulan saat bilah diciutkan. Setelah salah satu dipilih, ikonnya kembali normal dan penanda tab lain tetap terlihat.

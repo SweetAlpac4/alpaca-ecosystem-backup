@@ -117,7 +117,9 @@ class RestoreTests(unittest.TestCase):
         plugin = kit / "plugins/generic/librosecontrols.so"
         for path in (command, kit / "run", kit / "build.sh"):
             self.assertTrue(os.access(path, os.X_OK))
-        self.assertTrue((kit / "controls.cpp").is_file())
+        for source in ("controls.cpp", "sleep.h", "pressure.h"):
+            self.assertEqual((kit / source).read_bytes(),
+                             (ROOT / "apps/ladybird/controls" / source).read_bytes())
         self.assertTrue((kit / "controls.json").is_file())
         if platform.machine() == "x86_64":
             self.assertEqual(plugin.read_bytes()[:4], b"\x7fELF")

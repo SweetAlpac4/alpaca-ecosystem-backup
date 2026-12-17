@@ -14,10 +14,11 @@ ASSETS = (
     "seigaiha-moon.png", "seigaiha-mist.png",
 )
 UNITS = ("ladybird-rose.path", "ladybird-rose.service", "ladybird-tab.socket", "ladybird-tab@.service")
-CONTROLS = ("build.sh", "controls.cpp", "controls.json", "run")
+CONTROLS = ("build.sh", "controls.cpp", "pressure.h", "sleep.h", "controls.json", "run")
 PLUGIN = "plugins/generic/librosecontrols.so"
 # Only upgrade previous bundled builds. Keep locally rebuilt Qt plugins.
 PREVIOUS_PLUGINS = {
+    "042916c9ab38f4b35eaaebe0c82de6ece356892b5975a600be566e02a7ea24e6",
     "cabdafa1ce1061a0bfc67df7da8859e4cc8a5dad7e1ec375c243f643f05a80da",
     "b19f9165daaeab52cfa592f4faf8c3bf4415b933fa9bd1df536aed366d2296e8",
 }
