@@ -1,0 +1,30 @@
+window.ramtop, window.ramtop:backdrop {
+    background: transparent; box-shadow: none; border: none; border-radius: 0;
+    font-family: "Ubuntu Sans", "Ubuntu", sans-serif; font-size: 15px;
+}
+.ramtop label { color: @ram_ink; }
+.ramtop label.amount, .ramtop label.stat {
+    font-family: "Ubuntu Sans Mono", monospace; color: @ram_secondary;
+    font-size: 14px; font-weight: 500;
+}
+.ramtop label.percent {
+    font-family: "Ubuntu Sans Mono", monospace; color: @ram_accent;
+    font-weight: 800; font-size: 32px;
+}
+.ramtop label.heading { font-weight: 700; font-size: 16px; }
+.ramtop label.notice { color: @ram_accent; font-size: 14px; }
+.ramtop .app-row + .app-row { border-top: 1px solid @ram_line; }
+.ramtop button {
+    padding: 0; border: none; box-shadow: none; text-shadow: none;
+    background: @ram_key; border-radius: 5px; min-height: 28px; min-width: 28px;
+    color: @ram_stop; outline-color: @ram_accent; outline-offset: 2px;
+}
+.ramtop button:hover, .ramtop button:active {
+    background: #ffa199; color: #462936;
+}
+.ramtop button.dismiss { background: transparent; color: #462936; }
+.ramtop button.dismiss:hover { color: white; }
+.ramtop button.choice { padding: 5px 16px; font-weight: bold; }
+.ramtop button.danger { background: #ff9e91; }
+.ramtop button.danger label, .ramtop button.choice:hover label { color: #462936; }
+.ramtop button.danger:hover { background: #ffc096; }

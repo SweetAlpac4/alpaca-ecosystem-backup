@@ -68,7 +68,7 @@ wa --mock
 
 ## Ramtop
 
-[Ramtop](apps/ramtop/) memakai Linux dengan `/proc`, Python sistem, GTK 4 dan Cairo. Jalankan pemulihan dari sesi GNOME untuk mendaftarkan `Ctrl+Alt+M`. Di desktop lain, gunakan perintah `ramtop`.
+[Ramtop](apps/ramtop/) memakai Linux dengan `/proc`, GTK 4.16+ dan Cairo. Biner Rust disertakan untuk Linux x86-64 dengan glibc 2.36+. Python sistem dipakai untuk pemulihan, pendaftaran pintasan dan versi cadangan. Jalankan pemulihan dari sesi GNOME untuk mendaftarkan `Ctrl+Alt+M`. Di desktop lain, gunakan perintah `ramtop`.
 
 ```sh
 sudo apt install python3-gi python3-cairo python3-gi-cairo gir1.2-gtk-4.0

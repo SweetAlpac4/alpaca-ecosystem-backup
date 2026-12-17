@@ -40,8 +40,7 @@ class Wave:
         self._retry_at = 0
         self._pending = bytearray()
         self._window = None
-        self._levels = []
-        self._peak = -40
+        self._bands = {}
         self._last_frame = 0
 
     def stop(self):
@@ -55,9 +54,12 @@ class Wave:
             self._reader = None
         self._retry_at = 0
         self._pending.clear()
-        self._levels = []
-        self._peak = -40
+        self._bands = {}
         self._last_frame = 0
+
+    def close(self):
+        self.stop()
+        self._executor.shutdown(cancel_futures=True)
 
     def _connect(self, now):
         if self._lookup is None:
@@ -95,47 +97,52 @@ class Wave:
         end = len(self._pending) // FRAME_BYTES * FRAME_BYTES
         del self._pending[:max(0, end - FRAMES * FRAME_BYTES)]
 
-    def _spectrum(self, width, now):
+    def _spectrum(self, widths, now):
         # Load NumPy only for tabs that actually display the spectrum.
         import numpy as np
 
         if self._window is None:
             self._window = np.hanning(FRAMES)[:, None] / (32768 * FRAMES / 2)
-        if len(self._levels) != width:
-            self._levels = np.zeros(width)
-            edges = np.geomspace(45, 7800, width + 1)
-            self._bins = np.rint(edges * FRAMES / RATE).astype(int)
-            self._tilt = 2.5 * np.log2(edges[:-1] / 300)
-
         # Sum power from both channels so out-of-phase stereo stays visible.
         frames = np.frombuffer(self._pending, dtype="<i2", count=FRAMES * 2).reshape(-1, 2)
         fft = np.fft.rfft(frames * self._window, axis=0)
         power = np.sum(np.abs(fft) ** 2, axis=1)
-        bands = np.diff(np.cumsum(power)[self._bins])
-        db = 10 * np.log10(bands + 1e-12) + self._tilt
-
-        # Follow changes in loudness, with a fast attack and gentler release.
+        cumulative = np.cumsum(power)
         dt = min(0.2, now - self._last_frame)
         self._last_frame = now
-        self._peak = max(-40, db.max(), self._peak - 10 * dt)
-        target = np.clip((db - self._peak + 34) / 36, 0, 1)
-        rate = np.where(target > self._levels, 0.028, 0.16)
-        self._levels += (target - self._levels) * (1 - np.exp(-dt / rate))
-        return self._levels.tolist()
+        for old in self._bands.keys() - widths:
+            del self._bands[old]
+        return {width: self._levels(width, cumulative, dt) for width in widths}
 
-    def sample(self, width: int) -> list[float]:
+    def _levels(self, width, cumulative, dt):
+        import numpy as np
+        if width not in self._bands:
+            edges = np.geomspace(45, 7800, width + 1)
+            bins = np.rint(edges * FRAMES / RATE).astype(int)
+            tilt = 2.5 * np.log2(edges[:-1] / 300)
+            self._bands[width] = bins, tilt, np.zeros(width), -40
+        bins, tilt, levels, peak = self._bands[width]
+        db = 10 * np.log10(np.diff(cumulative[bins]) + 1e-12) + tilt
+        peak = max(-40, db.max(), peak - 10 * dt)
+        target = np.clip((db - peak + 34) / 36, 0, 1)
+        rate = np.where(target > levels, 0.028, 0.16)
+        levels += (target - levels) * (1 - np.exp(-dt / rate))
+        self._bands[width] = bins, tilt, levels, peak
+        return levels.tolist()
+
+    def sample(self, widths):
         now = time.monotonic()
-        if width <= 0 or now < self._retry_at:
-            return []
+        if not widths or now < self._retry_at:
+            return {}
         try:
             if self._reader is None:
                 self._connect(now)
-                return []
+                return {}
             self._read(now)
         except (OSError, ValueError, subprocess.SubprocessError):
             self.stop()
             self._retry_at = now + 3
-            return []
+            return {}
         if len(self._pending) < FRAMES * FRAME_BYTES:
-            return []
-        return self._spectrum(width, now)
+            return {}
+        return self._spectrum(widths, now)

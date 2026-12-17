@@ -4,6 +4,10 @@ Si oren menampilkan pemakaian RAM sistem dan lima aplikasi terberat di akunmu. R
 
 Siapkan [paket GTK dan Cairo](../../REQUIREMENTS.md#ramtop), lalu jalankan `./restore.py --only ramtop` dari akar repo. Untuk menyertakan katalog bantuan F1, pilih `./restore.py --only ramtop pintasan`.
 
+Di Linux x86-64 dengan glibc 2.36+, installer memakai [Ramtop Rust](rust/) siap pakai. Versi ini menyimpan sprite kucing di cache dan memperbarui baris yang berubah. Untuk membangun ulang dengan rustc 1.93 dan pustaka pengembangan GTK 4, jalankan `apps/ramtop/rust/build.sh` dari akar repo lalu ulangi pemulihan.
+
+Installer memakai [versi Python](ramtop) pada arsitektur lain atau glibc yang lebih lama. Untuk kembali ke versi Python secara manual, tutup Ramtop lalu jalankan `install -m755 apps/ramtop/ramtop ~/.local/bin/ramtop` dari akar repo.
+
 | Kontrol | Fungsi |
 |---|---|
 | `Ctrl+Alt+M` di GNOME atau `ramtop` di terminal | Buka popup RAM. |

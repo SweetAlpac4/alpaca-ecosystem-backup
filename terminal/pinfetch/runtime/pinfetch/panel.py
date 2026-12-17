@@ -4,6 +4,7 @@
 `preview()` prints the same thing once in a normal terminal.
 """
 
+import importlib.util
 import os
 import secrets
 import select
@@ -155,8 +156,32 @@ class Panel:
 
     # --- drawing -------------------------------------------------------------
 
+    def content(self):
+        # Keep the installed Rosé formatter in this process between refreshes.
+        # Other commands retain the normal command layout and timeout.
+        if self.cfg.get("content") == "cmd:python3 ~/.config/pinfetch/rose.py":
+            script = Path.home() / ".config/pinfetch/rose.py"
+            theme = paths.CONFIG_DIR.parent / "ghostty/auto/theme.ghostty"
+            try:
+                stamp = (script.stat().st_ctime_ns, theme.stat().st_ctime_ns if theme.exists() else None)
+                if getattr(self, "rose_stamp", None) != stamp:
+                    spec = importlib.util.spec_from_file_location("pinfetch_rose", script)
+                    module = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(module)
+                    if str(script.parent) not in sys.path:
+                        sys.path.append(str(script.parent))  # optional contributions view
+                    self.rose = module
+                    self.rose_stamp = stamp
+                rows = self.rose.lines(self.cfg)
+                while rows and not layout.ANSI.sub("", rows[-1]).strip():
+                    rows.pop()
+                return rows
+            except (OSError, ValueError, ImportError, AttributeError, SyntaxError, KeyError, TypeError):
+                pass
+        return layout.render(self.cfg)
+
     def draw(self):
-        lines = layout.render(self.cfg)
+        lines = self.content()
         size = os.get_terminal_size()
         show_image = not self.in_ghostty or self.image_id is not None
         img, img_x, x, height = _plan(self.cfg, lines, *size, show_image=show_image, tmux=self.in_ghostty)
@@ -254,13 +279,21 @@ class Panel:
             last_draw = 0.0
             last_check = time.monotonic()
             next_config = 0.0
+            config_stamp = None
             while not self.stop:
                 now = time.monotonic()
                 if now >= next_config:
-                    cfg = config.load()
-                    if cfg != self.cfg:
-                        self.cfg = cfg
-                        self.refresh_requested = True
+                    try:
+                        info = paths.CONFIG_FILE.stat()
+                        stamp = (info.st_ino, info.st_ctime_ns, info.st_size)
+                    except OSError:
+                        stamp = ()
+                    if stamp != config_stamp:
+                        config_stamp = stamp
+                        cfg = config.load()
+                        if cfg != self.cfg:
+                            self.cfg = cfg
+                            self.refresh_requested = True
                     next_config = now + 0.25
                 refresh = config.as_int(self.cfg, "refresh", 60)
                 if self.in_ghostty and os.get_terminal_size() != self.last_size:

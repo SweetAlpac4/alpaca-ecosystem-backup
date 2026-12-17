@@ -8,7 +8,9 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path.home() / ".local/share/kitty-pinfetch"))
+package_dir = str(Path.home() / ".local/share/kitty-pinfetch")
+if package_dir not in sys.path:
+    sys.path.insert(0, package_dir)
 from pinfetch import config, ghostty, layout
 
 theme_file = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ghostty/auto/theme.ghostty"
@@ -217,8 +219,11 @@ def content_width(cfg):
     return min(116, max(39, space - 3))
 
 
-if __name__ == "__main__":
-    cfg = config.load()
+def lines(cfg):
     width = content_width(cfg)
-    for line in render(width, cfg["note_text"]):
-        print(layout.cut(line, width) + RESET)
+    return [layout.cut(line, width) + RESET for line in render(width, cfg["note_text"])]
+
+
+if __name__ == "__main__":
+    for line in lines(config.load()):
+        print(line)

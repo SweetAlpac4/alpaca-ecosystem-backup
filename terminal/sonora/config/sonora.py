@@ -1,19 +1,23 @@
 """Sonora remote controls and the picker data exposed by its Flatpak CLI."""
 
-import json
-import re
-import sqlite3
-import subprocess
 from contextlib import closing
 from dataclasses import dataclass
+import json
 from pathlib import Path
+import re
+import os
+import signal
+import sqlite3
+import time
+import subprocess
 
 from gi.repository import Gio, GLib
+from sonora_ipc import NOT_RUNNING
+
 
 FLATPAK_RUN = ("/usr/bin/flatpak", "run")
 APP_ID = "io.github.nolight132.sonora"
 PLAYER = "org.mpris.MediaPlayer2.Player"
-NOT_RUNNING = "Sonora belum berjalan"
 
 
 def call(bus, interface, method, parameters=None):
@@ -43,22 +47,36 @@ def launch_sonora():
                        Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)
 
 
-def cli(*args):
+def cli(*args, cancelled=None):
     # Remote commands talk to the running player. A missing document portal
     # mount would otherwise prevent Flatpak from even starting the CLI.
     command = [*FLATPAK_RUN, "--no-documents-portal", APP_ID, "--json", *args]
-    try:
-        timeout = 62 if args[0] == "play" else 18
-        proc = subprocess.run(command, stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        raise RuntimeError("Sonora terlalu lama merespons") from None
+    deadline = time.monotonic() + (62 if args[0] == "play" else 18)
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True, start_new_session=True) as proc:
+        try:
+            while True:
+                if cancelled and cancelled.is_set():
+                    raise RuntimeError("Dibatalkan")
+                try:
+                    output, _ = proc.communicate(timeout=.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("Sonora terlalu lama merespons") from None
+        finally:
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait()
     if proc.returncode == 3:
         raise RuntimeError("Buka Sonora dahulu dengan o")
     if proc.returncode:
         raise RuntimeError("Perintah gagal. Coba lagi di Sonora")
-    if args[0] != "play" and proc.stdout.strip():
-        return json.loads(proc.stdout)
+    if args[0] != "play" and output.strip():
+        return json.loads(output)
 
 
 def _letter_spaced(text):
@@ -110,8 +128,8 @@ def _word_spacing(text, references):
     return text
 
 
-def lyrics(track_url):
-    data = cli("lyrics")
+def lyrics(track_url, cancelled=None):
+    data = cli("lyrics", cancelled=cancelled)
     rows = data.get("lines", [])
     for row in rows:
         # Sonora attaches the reading to the original timed line.
@@ -134,21 +152,21 @@ class Choice:
     link: str
 
 
-def choices(mode, query):
+def choices(mode, query, cancelled=None):
     if query:
-        hits = cli("search", "--type", mode, "--limit", "30", "--", query)
+        hits = cli("search", "--type", mode, "--limit", "30", "--", query, cancelled=cancelled)
         return [Choice(hit["title"], hit.get("by") or "", hit["link"])
                 for hit in hits if hit.get("link")]
     if mode == "playlist":
         return [Choice(item["name"], "Milikmu" if item.get("owned") else "Tersimpan",
                        "spotify:playlist:" + item["id"])
-                for item in cli("playlist", "list")
+                for item in cli("playlist", "list", cancelled=cancelled)
                 if re.fullmatch(r"[A-Za-z0-9]{22}", item["id"])]
-    tracks = [item["track"] for item in cli("queue").get("upcoming", [])]
+    tracks = [item["track"] for item in cli("queue", cancelled=cancelled).get("upcoming", [])]
     return [Choice(track["title"], ", ".join(track["artists"]),
                    "spotify:track:" + track["id"])
             for track in tracks if re.fullmatch(r"[A-Za-z0-9]{22}", track.get("id") or "")]
 
 
-def play(choice):
-    cli("play", "--", choice.link)
+def play(choice, cancelled=None):
+    cli("play", "--", choice.link, cancelled=cancelled)

@@ -3,14 +3,15 @@
 import bisect
 import curses
 import os
+from pathlib import Path
 import secrets
 import unicodedata
-from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from sonora import NOT_RUNNING
+from wcwidth import wcwidth, wcswidth
+
+from sonora_ipc import NOT_RUNNING
 from sonora_nap import TAPE, Tabby
-from wcwidth import wcswidth, wcwidth
 
 try:
     from pinfetch import image
@@ -348,7 +349,7 @@ class View:
             return
         bar_width = 2 if self.width >= 32 else 1
         count = min(26, (self.width + 1) // (bar_width + 1))
-        levels = app.wave.sample(count)
+        levels = app.sample(count)
         if not levels:
             self.center(mid, "Menunggu audio Sonora…", self.muted)
             return

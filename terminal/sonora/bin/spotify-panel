@@ -4,19 +4,21 @@
 import curses
 import locale
 import os
+import json
+import signal
+import select
+from types import SimpleNamespace
+from pathlib import Path
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
-from gi.repository import Gio, GLib
 
 sys.path.insert(0, str(Path.home() / ".config/pinfetch"))
 sys.path.insert(0, str(Path.home() / ".local/share/kitty-pinfetch"))
-import sonora
+from sonora_ipc import connect, encode, NOT_RUNNING
 from sonora_ui import View
-from sonora_wave import Wave
+
 
 CONTROLS = {" ": "PlayPause", "n": "Next", "b": "Previous",
             curses.KEY_RIGHT: "Next", curses.KEY_LEFT: "Previous"}
@@ -28,60 +30,92 @@ KEYS = {"\n": "enter", "\r": "enter", curses.KEY_ENTER: "enter", "\x1b": "escape
 class Panel:
     def __init__(self, screen):
         self.view = View(screen)
-        self.wave = Wave()
+        self.width = 0
+        self.levels = []
+        self.socket = None
+        self.sequence = 0
+        self.playback = 0
+        self.online = False
+        self.status = ""
+        self.status_note = NOT_RUNNING
+        self.meta = {}
         self.wave_view = False
-        self.pool = ThreadPoolExecutor(max_workers=3)
         self.jobs = {}
         self.mode = None
         self.notice = ""
         self.notice_until = 0
-        self.next_poll = 0
         self.track = None
         self.lines = []
         self.starts = []
         self.line_index = 0
         self.lyric_note = ""
-        self.lyric_retry = 0
-        try:
-            self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-        except GLib.Error:
-            self.bus = None
+        self.reconnect_at = 0
 
     def notify(self, message):
         self.notice = message
         self.notice_until = time.monotonic() + 3
 
-    def cancel(self, name):
-        job = self.jobs.pop(name, None)
-        if job:
-            job.cancel()
+    def disconnect(self):
+        if self.socket:
+            self.socket.close()
+            self.socket = None
+        self.reconnect_at = time.monotonic() + .25
+        self.width = 0
+        self.levels = []
+        self.jobs.clear()
+        self.mode = None
+        self.track = None
 
-    def submit(self, name, func, *args):
-        self.cancel(name)
-        self.jobs[name] = self.pool.submit(func, *args)
+    def send(self, *args):
+        if self.socket:
+            try:
+                self.socket.sendall(encode(*args))
+            except OSError:
+                self.disconnect()
 
-    def poll(self, now):
-        state, self.status_note = sonora.get_status(self.bus)
-        self.online = state is not None
-        if self.mode and self.status_note == sonora.NOT_RUNNING:
-            self.choose("escape")
-        state = state or {}
-        self.status = state.get("PlaybackStatus", "")
-        self.position = max(0, state.get("Position", 0))
-        self.meta = state.get("Metadata", {})
-        self.next_poll = now + (0.45 if self.status == "Playing" else 1)
-        track = (self.meta.get("mpris:trackid"), self.meta.get("xesam:title"))
-        if track != self.track:
-            self.cancel("lyrics")
-            self.lines = []
-            self.starts = []
-            self.line_index = 0
-            self.lyric_note = "Memuat lirik…"
-            self.lyric_retry = now + 0.35
-            self.track = track
-        if self.meta and not self.mode and not self.wave_view and now >= self.lyric_retry:
-            self.submit("lyrics", sonora.lyrics, self.meta.get("xesam:url") or "")
-            self.lyric_retry = float("inf")
+    def submit(self, name, *args):
+        self.sequence += 1
+        self.jobs[name] = self.sequence
+        self.send(name, self.sequence, *args)
+
+    def sample(self, width):
+        if width != self.width:
+            self.width = width
+            self.levels = []
+            self.send("wave", width)
+        return self.levels
+
+    def receive(self, name, *args):
+        if name == "status":
+            self.online, self.status_note, self.status, self.playback, self.meta, self.stamp = args
+            if self.mode and self.status_note == NOT_RUNNING:
+                self.choose("escape")
+            track = tuple(self.meta.get(key) for key in ("mpris:trackid", "xesam:title", "xesam:url"))
+            if track != self.track:
+                self.track = track
+                self.lines = []
+                self.starts = []
+                self.line_index = 0
+                self.lyric_note = "Memuat lirik…"
+        elif name == "lyrics":
+            self.lyrics(args[0])
+            if args[1]:
+                self.lyric_note = "Gagal memuat lirik, mencoba lagi…"
+        elif name == "wave" and args[0] == self.width:
+            self.levels = args[1]
+        elif name == "notice":
+            self.notify(args[0])
+        elif name in self.jobs and self.jobs[name] == args[0]:
+            del self.jobs[name]
+            _, error, result = args
+            if name == "choices":
+                self.items = [SimpleNamespace(**item) for item in result or []]
+                self.list_note = error or ("Tidak ada hasil" if self.searched else "Daftar kosong")
+            elif error:
+                self.notify(error)
+            else:
+                self.mode = None
+                self.notify("Memulai pemutaran…")
 
     def lyrics(self, data):
         state = data.get("state")
@@ -91,34 +125,6 @@ class Panel:
             self.starts = [line["start_ms"] for line in rows]
         self.lyric_note = {"loading": "Memuat lirik…", "instrumental": "Instrumental",
                            "disabled": "Lirik dinonaktifkan di Sonora"}.get(state, "Lirik belum tersedia")
-        if not rows and state in ("idle", "loading", "failed"):
-            self.lyric_retry = time.monotonic() + (2 if state == "loading" else 10)
-
-    def collect(self):
-        for name, job in list(self.jobs.items()):
-            if not job.done():
-                continue
-            del self.jobs[name]
-            try:
-                result = job.result()
-                if name == "lyrics":
-                    self.lyrics(result)
-                elif name == "choices":
-                    self.items = result
-                    self.list_note = "Tidak ada hasil" if self.searched else "Daftar kosong"
-                elif name == "play":
-                    self.mode = None
-                    self.next_poll = 0
-                    self.notify("Memulai pemutaran…")
-            except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as error:
-                message = str(error) if isinstance(error, RuntimeError) else "Gagal membaca data Sonora"
-                if name == "lyrics":
-                    self.lyric_note = "Gagal memuat lirik, mencoba lagi…"
-                    self.lyric_retry = time.monotonic() + 15
-                elif name == "choices":
-                    self.list_note = message
-                else:
-                    self.notify(message)
 
     def browse(self, mode, query=""):
         self.notice = ""
@@ -129,11 +135,12 @@ class Panel:
         self.items = []
         self.index = 0
         self.list_note = "Mencari…" if query else "Memuat…"
-        self.submit("choices", sonora.choices, mode, query)
+        self.submit("choices", mode, query)
 
     def choose(self, key):
         if key == "escape":
-            self.cancel("choices")
+            self.jobs.pop("choices", None)
+            self.send("cancel")
             self.mode = None
         elif key in ("song", "playlist", "tab"):
             if key == "tab":
@@ -162,19 +169,14 @@ class Panel:
             elif isinstance(key, str) and len(key) == 1 and key.isprintable() and len(self.query) < 200:
                 self.query += key
         elif key == "enter" and self.items and "play" not in self.jobs:
-            self.submit("play", sonora.play, self.items[self.index])
+            self.submit("play", vars(self.items[self.index]))
         elif key == "o":
             self.open_app()
         elif key == "q":
             self.choose("escape")
 
     def open_app(self):
-        try:
-            sonora.launch_sonora()
-            self.notify("Membuka Sonora…")
-            self.next_poll = 0
-        except GLib.Error:
-            self.notify("Sonora gagal dibuka")
+        self.send("open")
 
     def handle(self, key):
         if self.view.small and key not in ("escape", "o"):
@@ -190,17 +192,11 @@ class Panel:
                 self.notify("Buka Sonora dahulu dengan o")
         elif key in ("v", "l", "tab"):
             self.wave_view = not self.wave_view if key == "tab" else key == "v"
-            if not self.wave_view and not self.lines and "lyrics" not in self.jobs:
-                self.lyric_retry = 0
         elif key in ("up", "down") and self.lines and not self.starts:
             step = 1 if key == "down" else -1
             self.line_index = max(0, min(len(self.lines) - 1, self.line_index + step))
         elif key in CONTROLS and self.online:
-            try:
-                sonora.call(self.bus, sonora.PLAYER, CONTROLS[key])
-                self.next_poll = 0
-            except GLib.Error:
-                self.notify("Sonora tidak menerima perintah")
+            self.send("control", CONTROLS[key])
 
     def mouse(self):
         _, x, y, _, pressed = curses.getmouse()
@@ -215,19 +211,44 @@ class Panel:
         return None
 
     def run(self, screen):
+        screen.nodelay(True)
+        next_frame = 0
         while True:
             now = time.monotonic()
-            if now >= self.next_poll:
-                self.poll(now)
+            if not self.socket and now >= self.reconnect_at:
+                try:
+                    self.socket = connect()
+                    self.buffer = bytearray()
+                except OSError:
+                    self.reconnect_at = now + 1
             if now >= self.notice_until:
                 self.notice = ""
-            self.collect()
-            visualizing = (self.wave_view and not self.mode and self.status == "Playing"
-                           and screen.getmaxyx()[0] >= 11)
-            if not visualizing:
-                self.wave.stop()
-            screen.timeout(50 if visualizing else 150)
-            self.view.draw(self)
+            if now >= next_frame:
+                self.position = max(0, self.playback)
+                if self.status == "Playing":
+                    self.position += int((now - self.stamp) * 1_000_000)
+                if self.width and (not self.wave_view or self.mode or self.status != "Playing"
+                                   or screen.getmaxyx()[0] < 11):
+                    self.sample(0)
+                self.view.draw(self)
+                next_frame = (int(now * 5) + 1) / 5
+            readers = [0, self.socket] if self.socket else [0]
+            ready, _, _ = select.select(readers, [], [], max(0, next_frame - time.monotonic()))
+            if self.socket in ready:
+                try:
+                    data = self.socket.recv(65536)
+                    if not data:
+                        self.disconnect()
+                    else:
+                        self.buffer.extend(data)
+                        while b"\n" in self.buffer:
+                            line, _, self.buffer = self.buffer.partition(b"\n")
+                            self.receive(*json.loads(line))
+                        next_frame = 0
+                except OSError:
+                    self.disconnect()
+            if 0 not in ready and ready:
+                continue
             try:
                 key = screen.get_wch()
                 key = self.mouse() if key == curses.KEY_MOUSE else KEYS.get(key, key)
@@ -240,10 +261,10 @@ class Panel:
                                    stderr=subprocess.DEVNULL)
                 return
             self.handle(key)
+            next_frame = 0
 
     def close(self):
-        self.wave.stop()
-        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.disconnect()
         self.view.cover.update(None)
 
 
@@ -261,4 +282,9 @@ def main(screen):
 
 if __name__ == "__main__":
     locale.setlocale(locale.LC_ALL, "")
-    curses.wrapper(main)
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        signal.signal(sig, signal.default_int_handler)
+    try:
+        curses.wrapper(main)
+    except (KeyboardInterrupt, OSError, curses.error):
+        pass

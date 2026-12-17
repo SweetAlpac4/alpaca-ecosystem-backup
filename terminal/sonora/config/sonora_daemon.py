@@ -1,0 +1,274 @@
+"""Single MPRIS, lyrics and PipeWire owner for all of this user's panels."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import sys
+import threading
+import time
+
+from gi.repository import Gio, GLib, GLibUnix
+import sonora
+from sonora_ipc import encode
+from sonora_wave import Wave
+
+BUS_NAME = "org.mpris.MediaPlayer2.sonora"
+OBJECT = "/org/mpris/MediaPlayer2"
+READ = GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR
+
+
+class Client:
+    def __init__(self, daemon, sock):
+        self.daemon = daemon
+        self.sock = sock
+        self.buffer = bytearray()
+        self.pending = bytearray()
+        self.writer = 0
+        self.width = 0
+        self.reader = GLibUnix.fd_add_full(0, sock.fileno(), READ, self.receive, None)
+
+    def send(self, *message):
+        # Never let a suspended terminal stall playback in another pane.
+        if self.sock.fileno() < 0:
+            return
+        if self.pending and message[0] == "wave":
+            return
+        if len(self.pending) > 4 * 1024 * 1024:
+            self.close()
+            return
+        self.pending.extend(encode(*message))
+        if not self.writer and self.flush():
+            self.writer = GLibUnix.fd_add_full(0, self.sock.fileno(), GLib.IO_OUT, self.flush, None)
+
+    def flush(self, *_):
+        try:
+            del self.pending[:self.sock.send(self.pending)]
+        except BlockingIOError:
+            return True
+        except OSError:
+            self.close()
+            return False
+        if self.pending:
+            return True
+        self.writer = 0
+        return False
+
+    def receive(self, *_):
+        try:
+            data = self.sock.recv(8192)
+            if not data or len(self.buffer) > 65536:
+                self.close()
+                return False
+            self.buffer.extend(data)
+            while b"\n" in self.buffer:
+                line, _, self.buffer = self.buffer.partition(b"\n")
+                self.daemon.command(self, *json.loads(line))
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            self.close()
+        return self.sock.fileno() >= 0
+
+    def close(self):
+        if self.sock.fileno() < 0:
+            return
+        GLib.source_remove(self.reader)
+        if self.writer:
+            GLib.source_remove(self.writer)
+        self.sock.close()
+        self.daemon.clients.discard(self)
+        for job in ("choices", "play"):
+            self.daemon.cancel((self, job))
+        if not self.daemon.clients:
+            self.daemon.idle_shutdown()
+
+
+class Daemon:
+    def __init__(self, listener):
+        self.listener = listener
+        self.loop = GLib.MainLoop()
+        self.clients = set()
+        self.jobs = {}
+        self.pool = ThreadPoolExecutor(max_workers=4)
+        self.wave = Wave()
+        self.wave_timer = self.shutdown_timer = self.refresh_timer = self.lyric_timer = 0
+        self.track = self.lyrics = self.snapshot = None
+        self.playing = False
+        self.bus = None
+        GLibUnix.fd_add_full(0, listener.fileno(), READ, self.accept, None)
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            GLibUnix.signal_add_full(0, sig, self.loop.quit)
+        self.idle_shutdown()
+        self.refresh()
+
+    def idle_shutdown(self):
+        if not self.shutdown_timer:
+            self.shutdown_timer = GLib.timeout_add(1200, self.loop.quit)
+
+    def accept(self, *_):
+        sock, _ = self.listener.accept()
+        sock.setblocking(False)
+        if self.shutdown_timer:
+            GLib.source_remove(self.shutdown_timer)
+            self.shutdown_timer = 0
+        client = Client(self, sock)
+        self.clients.add(client)
+        client.send(*self.snapshot)
+        if self.lyrics:
+            client.send(*self.lyrics)
+        return True
+
+    def broadcast(self, *message):
+        for client in self.clients.copy():
+            client.send(*message)
+
+    def command(self, client, name, *args):
+        if name == "wave":
+            client.width = max(0, min(1024, int(args[0])))
+            self.start_wave()
+        elif name == "open":
+            try:
+                sonora.launch_sonora()
+                client.send("notice", "Membuka Sonora…")
+            except GLib.Error:
+                client.send("notice", "Sonora gagal dibuka")
+        elif name == "control" and args[0] in ("PlayPause", "Next", "Previous"):
+            try:
+                if self.bus:
+                    sonora.call(self.bus, sonora.PLAYER, args[0])
+                self.changed()
+            except GLib.Error:
+                client.send("notice", "Sonora tidak menerima perintah")
+        elif name == "cancel":
+            self.cancel((client, "choices"))
+        elif name == "choices" and args[1] in ("song", "playlist"):
+            self.submit((client, name), args[0], sonora.choices, *args[1:])
+        elif name == "play":
+            self.submit((client, name), args[0], sonora.play, sonora.Choice(*args[1]))
+
+    def cancel(self, key):
+        job = self.jobs.pop(key, None)
+        if job:
+            job[0].set()
+            job[1].cancel()
+
+    def submit(self, key, sequence, func, *args):
+        self.cancel(key)
+        stop = threading.Event()
+        task = self.pool.submit(func, *args, cancelled=stop)
+        self.jobs[key] = stop, task
+        task.add_done_callback(lambda job: GLib.idle_add(self.finished, key, sequence, job))
+
+    def finished(self, key, sequence, task):
+        if key not in self.jobs or self.jobs[key][1] is not task:
+            return
+        del self.jobs[key]
+        client, name = key
+        try:
+            result = task.result()
+        except Exception as exc:
+            error = str(exc) if isinstance(exc, RuntimeError) else "Gagal membaca data Sonora"
+            if name == "lyrics":
+                self.lyrics = ("lyrics", {}, True)
+                self.broadcast(*self.lyrics)
+                self.lyric_timer = GLib.timeout_add(15000, self.load_lyrics)
+            else:
+                client.send(name, sequence, error, None)
+            return
+        if name == "lyrics":
+            rows = [{"text": row["text"], "start_ms": row.get("start_ms")}
+                    for row in result.get("lines", [])]
+            state = result.get("state")
+            self.lyrics = ("lyrics", {"state": state, "lines": rows}, False)
+            self.broadcast(*self.lyrics)
+            if not rows and state in ("idle", "loading", "failed"):
+                self.lyric_timer = GLib.timeout_add(2000 if state == "loading" else 10000,
+                                                    self.load_lyrics)
+        elif name == "choices":
+            client.send(name, sequence, "", [vars(item) for item in result])
+        elif name == "play":
+            client.send(name, sequence, "", None)
+            self.changed()
+
+    def load_lyrics(self):
+        self.lyric_timer = 0
+        self.submit((None, "lyrics"), None, sonora.lyrics, self.track[-1])
+
+    def start_wave(self):
+        if not self.wave_timer and self.playing and any(c.width for c in self.clients):
+            self.wave_timer = GLib.timeout_add(50, self.spectrum)
+
+    def spectrum(self):
+        widths = {c.width for c in self.clients if c.width}
+        if not widths or not self.playing:
+            self.wave.stop()
+            self.wave_timer = 0
+            return False
+        levels = self.wave.sample(widths)
+        for client in self.clients.copy():
+            if client.width:
+                client.send("wave", client.width, levels.get(client.width, []))
+        return True
+
+    def changed(self, *_):
+        if self.refresh_timer:
+            GLib.source_remove(self.refresh_timer)
+        self.refresh_timer = GLib.timeout_add(20, self.refresh)
+
+    def connect_bus(self):
+        try:
+            self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        except GLib.Error:
+            return
+        for sender, interface, member, path, arg in [
+                (BUS_NAME, "org.freedesktop.DBus.Properties", "PropertiesChanged", OBJECT, sonora.PLAYER),
+                (BUS_NAME, sonora.PLAYER, "Seeked", OBJECT, None),
+                ("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", None, BUS_NAME)]:
+            self.bus.signal_subscribe(sender, interface, member, path, arg,
+                                      Gio.DBusSignalFlags.NONE, self.changed)
+
+    def refresh(self):
+        if not self.bus or self.bus.is_closed():
+            self.connect_bus()
+        state, note = sonora.get_status(self.bus)
+        data = state or {}
+        meta = data.get("Metadata", {})
+        track = (meta.get("mpris:trackid"), meta.get("xesam:title"), meta.get("xesam:url") or "")
+        self.playing = data.get("PlaybackStatus") == "Playing"
+        self.start_wave()
+        snapshot = ("status", state is not None, note, data.get("PlaybackStatus", ""),
+                    data.get("Position", 0), meta, time.monotonic())
+        if not self.snapshot or self.playing or snapshot[:-1] != self.snapshot[:-1]:
+            self.snapshot = snapshot
+            self.broadcast(*snapshot)
+        if track != self.track:
+            self.track = track
+            self.lyrics = None
+            self.cancel((None, "lyrics"))
+            if self.lyric_timer:
+                GLib.source_remove(self.lyric_timer)
+            self.lyric_timer = GLib.timeout_add(350, self.load_lyrics) if meta else 0
+        # Signals trigger immediate updates. This timer corrects position drift
+        # and recovers from players that omit PropertiesChanged or Seeked.
+        self.refresh_timer = GLib.timeout_add(2000 if self.playing else 5000, self.refresh)
+
+    def run(self):
+        try:
+            self.loop.run()
+        finally:
+            for client in self.clients.copy():
+                client.close()
+            for key in list(self.jobs):
+                self.cancel(key)
+            self.wave.close()
+            self.pool.shutdown(cancel_futures=True)
+
+
+if __name__ == "__main__":
+    with socket.socket(fileno=int(sys.argv[1])) as server:
+        os.set_inheritable(int(sys.argv[2]), False)
+        os.chdir("/")
+        try:
+            Daemon(server).run()
+        finally:
+            Path(server.getsockname()).unlink(missing_ok=True)

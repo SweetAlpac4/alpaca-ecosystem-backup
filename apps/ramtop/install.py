@@ -3,17 +3,27 @@
 
 import argparse
 import os
+import platform
 from pathlib import Path
 import shlex
 import shutil
 import tempfile
 
-SOURCE = Path(__file__).resolve().with_name("ramtop")
+ROOT = Path(__file__).resolve().parent
 MEDIA_KEYS = "org.gnome.settings-daemon.plugins.media-keys"
 BINDING = "<Control><Alt>m"
 
 
+def launcher():
+    libc, version = platform.libc_ver()
+    if (platform.system() == "Linux" and platform.machine() == "x86_64"
+            and libc == "glibc" and tuple(map(int, version.split(".")[:2])) >= (2, 36)):
+        return ROOT / "rust/ramtop"
+    return ROOT / "ramtop"
+
+
 def install_launcher(home):
+    source = launcher()
     target = home / ".local/bin/ramtop"
     if not target.parent.resolve().is_relative_to(home):
         raise ValueError("Direktori peluncur di luar home")
@@ -21,7 +31,7 @@ def install_launcher(home):
         if not target.is_symlink():
             if not target.is_file():
                 raise ValueError(f"Tujuan bukan berkas: {target}")
-            if target.read_bytes() == SOURCE.read_bytes() and os.access(target, os.X_OK):
+            if target.read_bytes() == source.read_bytes() and os.access(target, os.X_OK):
                 return target
         base = home / ".local/state/backup"
         if not base.resolve().is_relative_to(home):
@@ -36,7 +46,7 @@ def install_launcher(home):
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as staging:
         staged = Path(staging) / target.name
-        shutil.copyfile(SOURCE, staged)
+        shutil.copyfile(source, staged)
         staged.chmod(0o755)
         staged.replace(target)
     return target

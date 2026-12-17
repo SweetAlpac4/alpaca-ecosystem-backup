@@ -42,12 +42,15 @@ def start(launcher, auto_start):
         cmd.extend(["start-server", ";", "set-option", "-g", "default-command", f"exec {quote(shell)} -i", ";"])
     cmd.extend([
         "new-session", "-e", "PINFETCH_GHOSTTY=1",
+        # Each invocation owns a private server. Close every window on PTY
+        # hangup, including when the client dies without running a shell trap.
+        ";", "set-option", "-s", "exit-unattached", "on",
         ";", "set-option", "status", "off",
     ])
     if auto_start:
         cmd.extend([";", *_split(launcher)])
     cmd.extend([";", "source-file", "-q", str(CONFIG_DIR / "ghostty.tmux.conf")])
-    return subprocess.call(cmd)
+    os.execvp(cmd[0], cmd)
 
 
 def _tmux(*args):

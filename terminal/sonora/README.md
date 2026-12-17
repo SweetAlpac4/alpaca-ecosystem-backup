@@ -2,6 +2,8 @@
 
 Pasang dengan `./restore.py --only sonora` lalu jalankan `spotify-panel` dari terminal. Pasang juga [Pinfetch](../pinfetch/) untuk sampul album dan panel kanan otomatis di Ghostty. Panel tunggal tetap bisa menampilkan kontrol dan lirik.
 
+Panel pertama memulai satu daemon untuk metadata MPRIS, lirik, dan spektrum PipeWire. Panel lain terhubung melalui soket Unix di direktori runtime pengguna. Daemon berhenti otomatis 1,2 detik setelah panel terakhir ditutup.
+
 Siapkan Flatpak, Python GI, wcwidth, NumPy, PipeWire dan sesi desktop dengan D-Bus. Lihat [paket Ubuntu](../../REQUIREMENTS.md#sonora).
 
 Pasang [Sonora versi Flatpak](https://github.com/sonorahq/sonora#flatpak), buka aplikasinya, lalu masuk ke akun Spotify dan pilih Spotify sebagai layanan aktif. Login dilakukan di Sonora pada tiap perangkat.
