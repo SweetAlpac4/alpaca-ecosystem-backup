@@ -39,6 +39,9 @@ Pulihkan kedua modul dengan `./restore.py --only ladybird ramtop` lalu ikuti lan
 - Klik kucing untuk membuka [RAMtop](../ramtop/). Tekan `F5` di RAMtop untuk memperbarui daftar aplikasi.
 - Klik kanan kucing untuk melihat total PSS dan jumlah proses Ladybird di akun Linux yang sama. Pilih **Atur hibernasi otomatis** untuk membuka pengaturan Memory pada profil default.
 - Klik kanan tab latar dan pilih **Hibernasi Tab**. Ini memakai aksi **Unload Tab** bawaan. Tab tetap ada dan dimuat ulang saat dipilih. Simpan isian penting sebelum hibernasi manual.
+- Jika muncul **Hibernasi Tab…**, klik untuk melihat pilihan saat Ladybird memblokir hibernasi. Buka situs berbeda di jendela yang sama lalu coba lagi. Jika halaman pernah menerima ketikan, simpan draf sebelum memuat ulang. Setelah halaman selesai dimuat, klik kanan lagi dan periksa jumlah tab yang akan dihibernasikan.
+
+Ladybird memeriksa [perubahan halaman dan proses bersama](https://github.com/LadybirdBrowser/ladybird/blob/2026.51.0/Libraries/LibWebView/ViewImplementation.cpp#L790-L958). Satu proses dapat melayani beberapa tab di situs yang sama. Hibernasi manual bisa melepas seluruh kelompok tersebut sekaligus. Plugin mempertahankan pemeriksaan bawaan dan menampilkan jumlah tab lain yang ikut dilepas.
 
 Tema menetapkan hibernasi otomatis setelah 30 menit. Ladybird mengecualikan tab yang sedang memutar suara, mengunduh atau memiliki perubahan yang belum disimpan. Besarnya memori yang dilepas bergantung pada halaman dan penggunaan proses bersama.
 

@@ -10,6 +10,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QProcess>
+#include <QPushButton>
 #include <QToolButton>
 #include <QWidgetAction>
 #include <array>
@@ -162,21 +163,101 @@ void addMemoryButton(QWidget *bar) {
     });
 }
 
+// The Hub may decline a discard without reporting which condition blocked it.
+// Offer the target tab's own actions, never force-enable the discard itself.
+struct TabActions {
+    QPointer<QAction> fresh, reload, unpin;
+};
+
+TabActions tabActions(QMenu *menu) {
+    TabActions actions;
+    for (auto *item : menu->actions()) {
+        auto name = item->text().section('\t',0,0).remove('&');
+        if (name == "New Tab Below" || name == "New Tab to the Right") actions.fresh=item;
+        if (name == "Reload") actions.reload=item;
+        if (name == "Unpin Tab") actions.unpin=item;
+    }
+    return actions;
+}
+
+void explainHibernation(QMenu *menu) {
+    auto actions = tabActions(menu);
+    auto *box = new QMessageBox(menu->parentWidget());
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setWindowTitle("Hibernasi Tab");
+    box->setText("Tab ini belum bisa dihibernasikan.");
+    auto *cancel = box->addButton("Batal",QMessageBox::RejectRole);
+    box->setDefaultButton(cancel);
+    box->setEscapeButton(cancel);
+    auto offer = [box](const QString &text, QPointer<QAction> target, QMessageBox::ButtonRole role) {
+        if (!target || !target->isEnabled()) return;
+        auto *button=box->addButton(text,role);
+        QObject::connect(button,&QPushButton::clicked,box,[target] {
+            if (target && target->isEnabled()) target->trigger();
+        });
+    };
+    if (actions.unpin) {
+        box->setInformativeText("Lepas sematan tab ini, lalu coba hibernasi lagi.");
+        offer("Lepas sematan",actions.unpin,QMessageBox::AcceptRole);
+    } else {
+        box->setInformativeText(
+            "Buka tab dari situs berbeda di jendela ini, lalu klik kanan tab semula. "
+            "Tunggu hingga halaman selesai dimuat dan tutup DevTools jika terbuka.\n\n"
+            "Jika pernah mengetik di halaman itu, simpan draf dan tunggu respons selesai. "
+            "Muat ulang hanya jika siap kehilangan isian yang belum disimpan, lalu coba hibernasi lagi.");
+        offer("Buka tab baru",actions.fresh,QMessageBox::AcceptRole);
+        offer("Muat ulang tab",actions.reload,QMessageBox::DestructiveRole);
+    }
+    box->open();
+}
+
+void prepareHibernation(QMenu *menu) {
+    for (auto *action : menu->actions()) {
+        const QString text = action->text();
+        if (text.startsWith("&Unload This and ") && text.endsWith(" from the Same Site")) {
+            bool ok = false;
+            const int peers = text.section(' ',3,3).toInt(&ok);
+            if (ok && peers > 0)
+                action->setText(QString("☾  &Hibernasi tab ini dan %1 tab lain di situs yang sama").arg(peers));
+            return;
+        }
+        if (text != "&Unload Tab") continue;
+        if (action->isEnabled()) {
+            action->setText("☾  &Hibernasi Tab");
+            action->setToolTip("Lepaskan memori hingga tab dibuka kembali");
+            return;
+        }
+        const auto actions = tabActions(menu);
+        if (!actions.reload || !actions.reload->isEnabled()) {
+            action->setText("☾  Tab belum dimuat");
+            return;
+        }
+        // Ladybird recomputes eligibility on aboutToShow. Restore its own item
+        // on hide so the next menu reflects the latest tab and process state.
+        auto *help = menu->findChild<QAction *>("RoseHibernateHelp",Qt::FindDirectChildrenOnly);
+        if (!help) {
+            help = new QAction("☾  &Hibernasi Tab…",menu);
+            help->setObjectName("RoseHibernateHelp");
+            menu->insertAction(action,help);
+            QObject::connect(help,&QAction::triggered,menu,[menu]{explainHibernation(menu);});
+            QObject::connect(menu,&QMenu::aboutToHide,action,[action,help] {
+                help->setVisible(false);
+                action->setVisible(true);
+            });
+        }
+        action->setVisible(false);
+        help->setVisible(true);
+        return;
+    }
+}
+
 class ToolbarFilter final : public QObject {
     bool eventFilter(QObject *o, QEvent *e) override {
         if (e->type() != QEvent::Show || !o->isWidgetType()) return false;
         auto *g = static_cast<QWidget *>(o);
         auto name = g->objectName();
         if (name == "LadybirdNavigationToolbar") addMemoryButton(g);
-        if (auto *menu = qobject_cast<QMenu *>(g)) {
-            // Keep the native action, eligibility checks and saved tab state.
-            for (auto *action : menu->actions()) {
-                if (action->text() == "&Unload Tab") {
-                    action->setText("☾  &Hibernasi Tab");
-                    action->setToolTip("Lepaskan memori hingga tab dibuka kembali");
-                }
-            }
-        }
+        if (auto *menu = qobject_cast<QMenu *>(g)) prepareHibernation(menu);
         if (name != "LadybirdToolbarWindowControls" && name != "LadybirdTabStripWindowControls"
             && name != "LadybirdMenuBarWindowControls") return false;
         auto *row = qobject_cast<QHBoxLayout *>(g->layout());

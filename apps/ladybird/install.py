@@ -16,8 +16,11 @@ ASSETS = (
 UNITS = ("ladybird-rose.path", "ladybird-rose.service", "ladybird-tab.socket", "ladybird-tab@.service")
 CONTROLS = ("build.sh", "controls.cpp", "controls.json", "run")
 PLUGIN = "plugins/generic/librosecontrols.so"
-# Only upgrade the previous bundled build. Keep locally rebuilt Qt plugins.
-PREVIOUS_PLUGIN = "cabdafa1ce1061a0bfc67df7da8859e4cc8a5dad7e1ec375c243f643f05a80da"
+# Only upgrade previous bundled builds. Keep locally rebuilt Qt plugins.
+PREVIOUS_PLUGINS = {
+    "cabdafa1ce1061a0bfc67df7da8859e4cc8a5dad7e1ec375c243f643f05a80da",
+    "b19f9165daaeab52cfa592f4faf8c3bf4415b933fa9bd1df536aed366d2296e8",
+}
 
 
 def restore(home):
@@ -28,7 +31,7 @@ def restore(home):
     plugin = controls / PLUGIN
     if platform.machine() == "x86_64" and (
         not plugin.exists() or (plugin.resolve() == plugin and plugin.is_file()
-                                and hashlib.sha256(plugin.read_bytes()).hexdigest() == PREVIOUS_PLUGIN)
+                                and hashlib.sha256(plugin.read_bytes()).hexdigest() in PREVIOUS_PLUGINS)
     ):
         files[plugin] = ROOT / "controls" / PLUGIN
     files.update({home / ".local/share/ladybird-rose" / name: ROOT / "rose" / name for name in ASSETS})
