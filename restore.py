@@ -28,7 +28,7 @@ APPS = {
     "wa": "WhatsApp dan pemilih emoji",
     "ramtop": "Popup RAM kucing piksel dan pintasan Ctrl+Alt+M di GNOME",
     "ladybird": "Tab baru Rosé Pine, sinkronisasi Ghostty dan tombol jendela ala macOS",
-    "zapfast": "Palet Ghostty Rosé Pine Moon dan wallpaper Seigaiha untuk ZapFast",
+    "zapfast": "Palet Ghostty Rosé Pine Moon dan wallpaper Kucing dan Kota untuk ZapFast",
 }
 COMPONENTS = {**TERMINAL, **APPS}
 GROUPS = {"terminal": TERMINAL, "apps": APPS}

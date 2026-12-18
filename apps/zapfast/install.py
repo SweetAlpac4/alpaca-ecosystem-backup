@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 THEME = "Ghostty Rose Pine Moon.json"
-WALLPAPER = "seigaiha-moon.png"
+WALLPAPER = "kucing-kota-moon.png"
 
 
 def read_settings(path):
