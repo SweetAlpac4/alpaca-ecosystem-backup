@@ -1,0 +1,202 @@
+name: Ladybird DMA-BUF experimental build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ladybird-dmabuf-experimental
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Ladybird 2026.51.1 (Ubuntu 26.04 x86_64)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 350
+    env:
+      LADYBIRD_TAG: 2026.51.1
+      LADYBIRD_REVISION: e73588885f7352287e4211c1596f8a8283cd9472
+      VCPKG_MAX_CONCURRENCY: 2
+      CMAKE_BUILD_PARALLEL_LEVEL: 3
+
+    steps:
+      - name: Checkout Alpaca patch and validation harness
+        uses: actions/checkout@v4
+
+      - name: Initialize disk log and reclaim runner storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          disk_log="$RUNNER_TEMP/ladybird-disk-usage.log"
+          printf 'Ladybird build disk log\n' > "$disk_log"
+          snapshot() {
+            {
+              printf '\n=== %s ===\n' "$1"
+              df -h /
+              for path in "$GITHUB_WORKSPACE" "$RUNNER_TEMP/ladybird-source" \
+                "$RUNNER_TEMP/ladybird-source/Build" "$HOME/.cache" "$RUNNER_TEMP/ladybird-runtime"; do
+                if [[ -e "$path" ]]; then du -sh "$path"; fi
+              done
+            } | tee -a "$disk_log"
+          }
+          snapshot 'before cleanup'
+
+          # These image payloads are not needed by a native CMake/Ninja Ladybird build.
+          sudo rm -rf /usr/local/lib/android/sdk /usr/share/dotnet /opt/ghc \
+            /usr/local/share/powershell /usr/share/swift /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          if command -v docker >/dev/null 2>&1; then
+            sudo docker system prune --all --force --volumes || true
+          fi
+          snapshot 'after cleanup'
+
+          available_kib=$(df -Pk / | awk 'NR == 2 { print $4 }')
+          required_kib=$((24 * 1024 * 1024))
+          if (( available_kib < required_kib )); then
+            echo "Insufficient disk for the reduced Release build: need 24 GiB free after cleanup; have $((available_kib / 1024 / 1024)) GiB."
+            exit 1
+          fi
+
+      - name: Install upstream Ubuntu build prerequisites
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          snapshot() {
+            {
+              printf '\n=== %s ===\n' "$1"
+              df -h /
+              sudo du -sh /var/cache/apt/archives 2>/dev/null || true
+            } | tee -a "$RUNNER_TEMP/ladybird-disk-usage.log"
+          }
+          trap 'status=$?; snapshot "apt failure: $BASH_COMMAND"; exit "$status"' ERR
+          sudo apt-get update -o APT::Update::Error-Mode=any
+          sudo apt-get install -y --no-install-recommends \
+            autoconf autoconf-archive automake build-essential cmake curl fonts-liberation2 git \
+            glslang-tools libdrm-dev libgl1-mesa-dev libncurses-dev libpipewire-0.3-dev libpulse-dev \
+            libtool libwayland-dev libxcb-icccm4-dev nasm ninja-build pkg-config python3-venv \
+            qt6-base-private-dev qt6-positioning-dev qt6-tools-dev-tools qt6-wayland tar unzip zip
+          sudo apt-get clean
+          snapshot 'after build prerequisites'
+
+      - name: Install repository-pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache vcpkg source downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ladybird-source/Build/alpaca-experimental/vcpkg_downloads
+          key: ladybird-vcpkg-downloads-${{ runner.os }}-${{ runner.arch }}-2026.51.1
+
+      - name: Record disk after Rust and cache setup
+        shell: bash
+        run: |
+          {
+            printf '\n=== after Rust and cache setup ===\n'
+            df -h /
+            du -sh "$RUNNER_TEMP/ladybird-source/Build/alpaca-experimental/vcpkg_downloads" 2>/dev/null || true
+          } | tee -a "$RUNNER_TEMP/ladybird-disk-usage.log"
+
+      - name: Fetch upstream source and apply persistent patch
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          snapshot() {
+            {
+              printf '\n=== %s ===\n' "$1"
+              df -h /
+              du -sh "$RUNNER_TEMP/ladybird-source" 2>/dev/null || true
+            } | tee -a "$RUNNER_TEMP/ladybird-disk-usage.log"
+          }
+          trap 'status=$?; snapshot "source/patch failure: $BASH_COMMAND"; exit "$status"' ERR
+          git clone --depth 1 --branch "$LADYBIRD_TAG" \
+            https://github.com/LadybirdBrowser/ladybird.git "$RUNNER_TEMP/ladybird-source"
+          cd "$RUNNER_TEMP/ladybird-source"
+          test "$(git rev-parse HEAD)" = "$LADYBIRD_REVISION"
+          git apply --check "$GITHUB_WORKSPACE/apps/ladybird/patches/0001-close-exported-dmabuf-fd-after-egl-import.patch"
+          git apply "$GITHUB_WORKSPACE/apps/ladybird/patches/0001-close-exported-dmabuf-fd-after-egl-import.patch"
+          git diff --check
+          git diff --stat
+          snapshot 'after upstream source and patch'
+
+      - name: Configure stripped Release build
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BUILD_DIR="$RUNNER_TEMP/ladybird-source/Build/alpaca-experimental"
+          snapshot() {
+            {
+              printf '\n=== %s ===\n' "$1"
+              df -h /
+              du -sh "$RUNNER_TEMP/ladybird-source" "$BUILD_DIR" 2>/dev/null || true
+              du -sh "$BUILD_DIR/vcpkg_installed" 2>/dev/null || true
+            } | tee -a "$RUNNER_TEMP/ladybird-disk-usage.log"
+          }
+          trap 'status=$?; snapshot "configure failure: $BASH_COMMAND"; exit "$status"' ERR
+          cmake --preset Release -B "$BUILD_DIR" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLADYBIRD_BASELINE_CPU_TARGET=ON \
+            -DLAGOM_LINK_POOL_SIZE=1 \
+            -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF
+          snapshot 'after configure and vcpkg dependencies'
+
+      - name: Build browser and WebDriver targets only
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BUILD_DIR="$RUNNER_TEMP/ladybird-source/Build/alpaca-experimental"
+          snapshot() {
+            {
+              printf '\n=== %s ===\n' "$1"
+              df -h /
+              du -sh "$RUNNER_TEMP/ladybird-source" "$BUILD_DIR" 2>/dev/null || true
+              du -sh "$BUILD_DIR/vcpkg_installed" 2>/dev/null || true
+            } | tee -a "$RUNNER_TEMP/ladybird-disk-usage.log"
+          }
+          trap 'status=$?; snapshot "compile failure: $BASH_COMMAND"; exit "$status"' ERR
+          cmake --build "$BUILD_DIR" --target ladybird WebDriver --parallel 3
+          test -x "$BUILD_DIR/bin/ladybird"
+          snapshot 'after browser and WebDriver targets'
+
+      - name: Install stripped runtime component and package artifact
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BUILD_DIR="$RUNNER_TEMP/ladybird-source/Build/alpaca-experimental"
+          snapshot() {
+            {
+              printf '\n=== %s ===\n' "$1"
+              df -h /
+              du -sh "$RUNNER_TEMP/ladybird-source" "$BUILD_DIR" \
+                "$RUNNER_TEMP/ladybird-runtime" 2>/dev/null || true
+            } | tee -a "$RUNNER_TEMP/ladybird-disk-usage.log"
+          }
+          trap 'status=$?; snapshot "install/package failure: $BASH_COMMAND"; exit "$status"' ERR
+          runtime="$RUNNER_TEMP/ladybird-runtime"
+          cmake --install "$BUILD_DIR" --component ladybird_Runtime --strip --prefix "$runtime"
+          test -x "$runtime/bin/ladybird"
+          test -x "$runtime/bin/ladybird-driver"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/ladybird-dmabuf-ubuntu-26.04-x86_64.tar.gz" ladybird-runtime
+          ls -lh "$RUNNER_TEMP/ladybird-dmabuf-ubuntu-26.04-x86_64.tar.gz"
+          snapshot 'after stripped runtime artifact'
+
+      - name: Upload experimental runtime artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ladybird-dmabuf-ubuntu-26.04-x86_64
+          path: ${{ runner.temp }}/ladybird-dmabuf-ubuntu-26.04-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Save disk and build diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ladybird-dmabuf-build-diagnostics
+          path: |
+            ${{ runner.temp }}/ladybird-disk-usage.log
+            ${{ runner.temp }}/ladybird-source/Build/alpaca-experimental/vcpkg-manifest-install.log
+            ${{ runner.temp }}/ladybird-source/Build/alpaca-experimental/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: ignore
+          retention-days: 7
