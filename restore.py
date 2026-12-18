@@ -29,7 +29,7 @@ APPS = {
     "ramtop": "Popup RAM kucing piksel dan pintasan Ctrl+Alt+M di GNOME",
     "ladybird": "Tab baru Rosé Pine, sinkronisasi Ghostty dan tombol jendela ala macOS",
     "zapfast": "Palet Ghostty Rosé Pine Moon dan wallpaper Kucing dan Kota untuk ZapFast",
-    "alpaca-feed": "Pembaca RSS, Atom dan aktivitas GitHub di terminal",
+    "alpaca-feed": "Alpaca Git dan Feed dari repo privat (alias alpaca-git)",
 }
 COMPONENTS = {**TERMINAL, **APPS}
 GROUPS = {"terminal": TERMINAL, "apps": APPS}
@@ -51,6 +51,10 @@ def show_modules():
     print("\nModul yang dilewati tetap seperti semula.")
 
 
+def module_name(name):
+    return "alpaca-feed" if name == "alpaca-git" else name
+
+
 def expand(names):
     selected = set()
     for name in names:
@@ -69,7 +73,7 @@ def pick():
             return set()
         if words == ["semua"]:
             return set(COMPONENTS)
-        names = [numbers.get(word, word) for word in words]
+        names = [module_name(numbers.get(word, word)) for word in words]
         unknown = [name for name in names if name not in COMPONENTS and name not in GROUPS]
         if not unknown:
             return expand(names)
@@ -101,6 +105,8 @@ def plan(selected, args, home):
         print("Keluar penuh dari ZapFast sebelum memulihkan tema.")
     if "ramtop" in selected and not args.home:
         print("Ramtop mendaftarkan Ctrl+Alt+M jika tersedia di sesi GNOME.")
+    if "alpaca-feed" in selected and args.alpaca_git_rev:
+        command += ["--alpaca-git-rev", args.alpaca_git_rev]
     if args.home:
         command += ["--home", str(home)]
     if args.install_deps:
@@ -212,15 +218,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--pick", action="store_true", help="Pilih modul melalui menu bernomor")
-    group.add_argument("--only", nargs="+", action="extend", choices=(*COMPONENTS, *GROUPS),
+    group.add_argument("--only", nargs="+", action="extend", type=module_name, choices=(*COMPONENTS, *GROUPS),
                        metavar="NAMA", help="Satu atau beberapa modul, misalnya --only catur web")
     group.add_argument("--all", action="store_true", help="Pulihkan semua modul")
     group.add_argument("--list", action="store_true", help="Lihat modul yang tersedia")
-    parser.add_argument("--exclude", nargs="+", action="extend", choices=(*COMPONENTS, *GROUPS),
+    parser.add_argument("--exclude", nargs="+", action="extend", type=module_name, choices=(*COMPONENTS, *GROUPS),
                         metavar="NAMA", help="Lewati modul atau grup dari --all atau --only")
     parser.add_argument("--dry-run", action="store_true", help="Tampilkan rencana tanpa menulis berkas")
     parser.add_argument("--install-deps", action="store_true",
                         help="Izinkan pemasangan dependensi aplikasi melalui jaringan")
+    parser.add_argument("--alpaca-git-rev", metavar="REV", default=os.environ.get("ALPACA_GIT_REV"),
+                        help="SHA, tag atau branch Alpaca Git yang dipercaya")
     parser.add_argument("--home", type=Path,
                         help="Pulihkan ke direktori lain untuk uji coba")
     args = parser.parse_args()
@@ -272,6 +280,8 @@ def main():
         if app not in selected:
             continue
         command = [sys.executable, "-B", str(ROOT / "apps" / app / "install.py")]
+        if app == "alpaca-feed" and args.alpaca_git_rev:
+            command.extend(["--rev", args.alpaca_git_rev])
         if args.home:
             command.extend(["--home", str(home)])
         if args.install_deps:

@@ -128,12 +128,13 @@ spotify-panel
 
 ## Alpaca Feed
 
-[Alpaca Feed](apps/alpaca-feed/) memakai terminal UTF-8, SQLite sistem dan xdg-open. Kompilasi memerlukan Rust, Cargo, linker C dan header SQLite. Siapkan jaringan untuk pengambilan crate pertama atau gunakan cache Cargo yang lengkap.
+[Alpaca Git dan Feed](apps/alpaca-feed/) memakai Git, sesi gh dengan akses repo privat SweetAlpac4/alpaca-git, SQLite sistem, xdg-open dan terminal UTF-8. Siapkan Rust stable terbaru dengan Cargo (diuji dengan rustc 1.99.1), build-essential, pkg-config dan libsqlite3-dev. Untuk modul lokal pasang LazyGit. Neovim, bat dan delta opsional.
 
 ```sh
-sudo apt install cargo rustc build-essential pkg-config libsqlite3-dev xdg-utils
-./restore.py --only alpaca-feed --install-deps
+gh auth status
+./restore.py --only alpaca-git --install-deps
+alpaca-git
 alpaca-feed
 ```
 
-Restore standar memakai hasil build release lokal yang mutakhir jika tersedia. Pada clone baru, restore standar menyalin source dan peluncur secara luring. Peluncur akan menjalankan Cargo pada pemakaian pertama.
+Nama lama `--only alpaca-feed` tetap berlaku. Restore standar tidak mengakses jaringan dan mempertahankan instalasi yang ada. Peluncur baru mengunduh revisi yang dipatok dan membangun dua binary saat pertama dibuka. Lihat [panduan revisi dan mode lokal](apps/alpaca-feed/README.md).

@@ -28,6 +28,24 @@ class RestoreTests(unittest.TestCase):
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
 
+    def test_alpaca_git_bridge(self):
+        feed = self.bin / "alpaca-feed"
+        hub = self.bin / "alpaca-git"
+        result = self.install("--only", "alpaca-git", "--alpaca-git-rev", "v1.2")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(feed.read_bytes(), hub.read_bytes())
+        self.assertIn("REVISION = 'v1.2'", hub.read_text())
+        self.assertTrue(os.access(hub, os.X_OK))
+        feed.write_text("existing release")
+        result = self.install("--only", "alpaca-feed", "--alpaca-git-rev", "main")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("REVISION = 'main'", hub.read_text())
+        self.assertEqual(feed.read_text(), "existing release")
+        self.assertFalse((self.home / ".local/share/alpaca-feed").exists())
+        result = self.install("--only", "alpaca-git", "--alpaca-git-rev", "../unsafe")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("REVISION = 'main'", hub.read_text())
+
     def test_repeat_restore(self):
         rc = self.home / ".zshrc"
         rc.write_text("alias test_local='true'\n")

@@ -49,7 +49,7 @@ Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–14. Klik nama mod
 | 11 | [ramtop](apps/ramtop/) | Popup kucing piksel untuk melihat RAM dan menghentikan aplikasi | `Ctrl+Alt+M` di GNOME atau `ramtop` |
 | 12 | [ladybird](apps/ladybird/) | Tab baru Rosé Pine, tombol ala macOS, hibernasi tab dan integrasi RAMtop | Tutup Ladybird lalu jalankan `ladybird-rose apply` dan `ladybird-controls apply` |
 | 13 | [zapfast](apps/zapfast/) | Palet Ghostty Rosé Pine Moon dan wallpaper chat Kucing dan Kota | Keluar penuh dari ZapFast, jalankan `./restore.py --only zapfast`, lalu buka lagi |
-| 14 | [Alpaca Feed](apps/alpaca-feed/) | Timeline RSS, Atom dan aktivitas GitHub dengan cache luring | `alpaca-feed` |
+| 14 | [Alpaca Git dan Feed](apps/alpaca-feed/) | Workspace GitHub, LazyGit, RSS dan Atom dari repo privat terpisah | `alpaca-git` atau `alpaca-feed` |
 
 Untuk memulihkan integrasi kedua aplikasi, jalankan `./restore.py --only ladybird ramtop` dan aktifkan Ladybird sesuai tabel. Klik kanan ikon kucing untuk melihat pemakaian RAM dan mengatur hibernasi otomatis.
 
@@ -86,7 +86,7 @@ Untuk [sesi tiga panel](terminal/pinfetch/#contoh-sesi-lengkap), siapkan [depend
 | Seluruh modul | `./restore.py --all` |
 | Uji pemasangan ke folder sementara | `./restore.py --all --home "$(mktemp -d)"` |
 
-Perintah `--only` dan `--all` langsung memasang pilihan. Restore standar berjalan luring setelah berkas modul diunduh. Opsi `--install-deps` mengizinkan Web, Nonton dan Alpaca Feed mengunduh dependensi. Tanpa build lokal, Alpaca Feed menyiapkan kit Rust untuk dikompilasi saat pertama dijalankan. Siapkan paket sistem dan aplikasi desktop secara terpisah.
+Perintah `--only` dan `--all` langsung memasang pilihan. Restore standar berjalan luring setelah berkas modul diunduh. Opsi `--install-deps` mengizinkan Web, Nonton dan Alpaca Git mengunduh dependensi. Restore luring menyiapkan peluncur untuk mengambil Alpaca Git saat pertama dipakai dan mempertahankan binary yang ada. Untuk mengambil revisi tertentu langsung, gunakan `./restore.py --only alpaca-git --alpaca-git-rev SHA --install-deps`. Siapkan paket sistem dan aplikasi desktop secara terpisah.
 
 ## Pencarian GNOME Software
 
