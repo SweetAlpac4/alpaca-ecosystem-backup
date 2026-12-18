@@ -28,6 +28,7 @@ APPS = {
     "wa": "WhatsApp dan pemilih emoji",
     "ramtop": "Popup RAM kucing piksel dan pintasan Ctrl+Alt+M di GNOME",
     "ladybird": "Tab baru Rosé Pine, sinkronisasi Ghostty dan tombol jendela ala macOS",
+    "zapfast": "Palet Ghostty Rosé Pine Moon dan wallpaper Seigaiha untuk ZapFast",
 }
 COMPONENTS = {**TERMINAL, **APPS}
 GROUPS = {"terminal": TERMINAL, "apps": APPS}
@@ -95,6 +96,8 @@ def plan(selected, args, home):
         print("Mayrell menyalin kit saja. Aktivasi Codex dilakukan terpisah.")
     if "ladybird" in selected:
         print("Tutup Ladybird sebelum aktivasi dengan ladybird-rose apply dan ladybird-controls apply.")
+    if "zapfast" in selected:
+        print("Keluar penuh dari ZapFast sebelum memulihkan tema.")
     if "ramtop" in selected and not args.home:
         print("Ramtop mendaftarkan Ctrl+Alt+M jika tersedia di sesi GNOME.")
     if args.home:

@@ -1,0 +1,61 @@
+@media screen {
+    [data-lb-status] {
+        position: fixed;
+        top: 64px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 2147483647;
+        pointer-events: none;
+        max-width: 90vw;
+        width: max-content;
+        padding: 10px 16px;
+        border-radius: 12px;
+        border: 1px solid #524f67;
+        background: #232136;
+        color: #e0def4;
+        box-shadow: 0 4px 16px #0003;
+        font: 500 14px/1.5 system-ui, sans-serif;
+        text-align: center;
+    }
+    [data-lb-status]::before {
+        content: "●";
+        margin-right: 8px;
+        color: #9ccfd8;
+    }
+    [data-lb-status="paused"]::before {
+        color: #f6c177;
+    }
+
+    /* Keep child margins inside the measured turn, including while streaming. */
+    [data-lb-turn]:not([data-lb-skipped]) {
+        contain: layout;
+    }
+
+    /* In Ladybird 2026.51 each containment context adds layout work on
+       every token. Leave one empty box per old turn, with no child boxes. */
+    [data-lb-turn][data-lb-skipped] > * {
+        display: none !important;
+    }
+    [data-lb-turn][data-lb-skipped] {
+        visibility: hidden !important;
+        overflow: clip !important;
+    }
+
+    /* Nested code, math and tables keep their own formatting context. */
+    [data-lb-skipped]:not([data-lb-turn]) {
+        content-visibility: hidden !important;
+    }
+
+    /* Freeze the border box. Intrinsic sizes alone collapse native tables. */
+    [data-lb-skipped] {
+        box-sizing: border-box !important;
+        height: var(--lb-box-height) !important;
+        min-height: var(--lb-box-height) !important;
+        max-height: var(--lb-box-height) !important;
+    }
+
+    [data-lb-turn] .result-streaming::after,
+    [data-lb-turn].result-streaming::after {
+        animation: none !important;
+    }
+}

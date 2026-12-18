@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Ladybird · ChatGPT",
+  "version": "1.0.0",
+  "description": "Tunda layout pesan ChatGPT yang berada di luar layar.",
+  "content_scripts": [{
+    "matches": ["https://chatgpt.com/*"],
+    "css": ["conversation.css"],
+    "js": ["conversation.js"],
+    "run_at": "document_end"
+  }]
+}

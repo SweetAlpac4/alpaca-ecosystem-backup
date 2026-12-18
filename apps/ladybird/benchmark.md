@@ -33,3 +33,16 @@ Tiga halaman lokal dengan port berbeda, satu aktif dan dua di latar. Profil Xvfb
 Pada 9%, memilih kembali satu tab tidur menaikkan jumlah proses menjadi 9 dan PSS menjadi 337,83 MiB. Uji terpisah dengan keluaran audio virtual mempertahankan 11 proses selama audio diputar. Pada uji formulir, tab dengan ketikan tetap dimuat sementara tab latar lain dilepas. Biner distribusi memakai waktu sebenarnya dan membaca langsung dari Linux.
 
 Pada uji biner distribusi dengan batas bawaan satu menit di profil sementara untuk pengujian, Ladybird melaporkan pelepasan dua tab. Kedua tab menampilkan bulan saat bilah diciutkan. Setelah salah satu dipilih, ikonnya kembali normal dan penanda tab lain tetap terlihat.
+
+## ChatGPT web
+
+Ladybird 2026.51.0, 17 Desember 2026. Halaman sintetis lewat `--resource-map` dan ekstensi pengujian, mode headless Qt offscreen. Panel gulir setinggi 200 piksel berisi 300 pesan dengan paragraf dan kode. Dalam pengujian awal, 297–298 isi pesan berada di luar layar dan tinggi panel yang dapat digulir tetap 33.300 piksel. [Uji regresi](../../tests/ladybird_chatgpt.js) memeriksa tinggi, identitas simpul, perpindahan atas–bawah–tengah–atas, tambahan 100 token, jeda, pembersihan saat ganti obrolan, blok berat dan pesan yang ditambahkan belakangan.
+
+Dalam uji terpisah, setiap putaran menambahkan teks 100 kali ke paragraf terakhir dan membaca `scrollHeight` setelah setiap perubahan. Memakai `content-visibility: hidden` pada setiap giliran membuat uji ini lebih lambat. Versi akhir hanya menggunakannya untuk blok berat dalam giliran yang terlihat. Giliran lain menyembunyikan elemen anaknya dan mempertahankan ukuran kotak luar.
+
+| Isi tiap pesan | Median aktif | Median dijeda |
+|---|---:|---:|
+| Satu paragraf dan satu blok kode pendek | 22,5 ms | 25 ms |
+| Paragraf awal dan enam pasang kode serta paragraf | 23 ms | 24 ms |
+
+Dua rangkaian aktif dan dua dijeda secara bergantian dalam dokumen yang sama, masing-masing enam putaran. Waktu tiap putaran dibulatkan ke milidetik sebelum menghitung median. Selisih kecil dan dapat berubah antarpercobaan. Uji ini tidak mengukur waktu muat, frame saat menggulir, penggunaan RAM atau kecepatan ChatGPT dengan akun. Pengukuran awal tinggi tiap pesan masih memerlukan layout.

@@ -14,7 +14,10 @@ ASSETS = (
     "seigaiha-moon.png", "seigaiha-mist.png",
 )
 UNITS = ("ladybird-rose.path", "ladybird-rose.service", "ladybird-tab.socket", "ladybird-tab@.service")
-CONTROLS = ("build.sh", "controls.cpp", "pressure.h", "sleep.h", "controls.json", "run")
+CONTROLS = (
+    "build.sh", "controls.cpp", "pressure.h", "sleep.h", "controls.json",
+    "chatgpt/manifest.json", "chatgpt/conversation.js", "chatgpt/conversation.css", "run",
+)
 PLUGIN = "plugins/generic/librosecontrols.so"
 # Only upgrade previous bundled builds. Keep locally rebuilt Qt plugins.
 PREVIOUS_PLUGINS = {

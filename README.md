@@ -2,7 +2,7 @@
 
 Ini setup terminal Linux yang kupakai sehari-hari. Di Ghostty, Pinfetch menampilkan info sistem di atas, Sonora memutar musik di kanan, dan kota kecil muncul saat prompt di kiri menganggur. Ada kucing di ketiga panel.
 
-Saat pindah laptop, pilih sendiri dari **12 modul**. Kamu bisa mengambil animasi Kota saja, memasang semua panel, atau membawa aplikasi tertentu. Modul yang dilewati tetap seperti semula.
+Saat pindah laptop, pilih sendiri dari **13 modul**. Kamu bisa mengambil animasi Kota saja, memasang semua panel, atau membawa aplikasi tertentu. Modul yang dilewati tetap seperti semula.
 
 [Isi backup](#isi-backup) · [Kebutuhan sistem](REQUIREMENTS.md) · [Pintasan](#pintasan-di-ghostty) · [Unduh sebagian](#unduh-sebagian-repo) · [Lisensi dan kredit](#lisensi-dan-kredit)
 
@@ -32,7 +32,7 @@ Setelah pemasangan, buka tab baru. Jika perintah belum dikenali, jalankan `expor
 
 ## Isi backup
 
-Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–12. Klik nama modul untuk petunjuk pemasangan, pengaturan, dan pemakaian.
+Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–13. Klik nama modul untuk petunjuk pemasangan, pengaturan, dan pemakaian.
 
 | No. | Modul | Isi | Coba setelah pemasangan |
 |---|---|---|---|
@@ -48,6 +48,7 @@ Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–12. Klik nama mod
 | 10 | [wa](apps/wa/) | WhatsApp lewat Send-rs dan pemilih emoji | `wa --mock` |
 | 11 | [ramtop](apps/ramtop/) | Popup kucing piksel untuk melihat RAM dan menghentikan aplikasi | `Ctrl+Alt+M` di GNOME atau `ramtop` |
 | 12 | [ladybird](apps/ladybird/) | Tab baru Rosé Pine, tombol ala macOS, hibernasi tab dan integrasi RAMtop | Tutup Ladybird lalu jalankan `ladybird-rose apply` dan `ladybird-controls apply` |
+| 13 | [zapfast](apps/zapfast/) | Palet Ghostty Rosé Pine Moon dan wallpaper chat Seigaiha | Keluar penuh dari ZapFast, jalankan `./restore.py --only zapfast`, lalu buka lagi |
 
 Untuk memulihkan integrasi kedua aplikasi, jalankan `./restore.py --only ladybird ramtop` dan aktifkan Ladybird sesuai tabel. Klik kanan ikon kucing untuk melihat pemakaian RAM dan mengatur hibernasi otomatis.
 
@@ -77,6 +78,7 @@ Untuk [sesi tiga panel](terminal/pinfetch/#contoh-sesi-lengkap), siapkan [depend
 | Hanya panel atas | `./restore.py --only pinfetch` |
 | Hanya Catur dan pemutar video | `./restore.py --only catur nonton` |
 | Terminal lengkap dengan Mayrell | `./restore.py --only terminal mayrell` |
+| Tema kedua aplikasi desktop | `./restore.py --only ladybird zapfast` |
 | Seluruh tampilan terminal kecuali panel musik | `./restore.py --only terminal --exclude sonora` |
 | Aplikasi saja | `./restore.py --only apps` |
 | Semua kecuali WhatsApp dan Web | `./restore.py --all --exclude wa web` |
