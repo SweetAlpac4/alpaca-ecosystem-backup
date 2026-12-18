@@ -267,9 +267,11 @@ class RestoreTests(unittest.TestCase):
             return subprocess.check_output([self.bin / "pintasan", "--list", *words],
                                            env=self.env, text=True)
         rows = lookup().splitlines()
-        self.assertEqual({line.split()[0] for line in rows},
+        self.assertEqual({line[:12].strip() for line in rows},
                          {"Panel", "Catur", "Kota", "Sonora", "Nonton", "Web", "Firefox",
-                          "WhatsApp", "tmux", "Ghostty", "Ramtop"})
+                          "WhatsApp", "tmux", "Ghostty", "Ramtop", "Alpaca Git", "Alpaca Feed"})
+        self.assertIn("buka LazyGit", lookup("alpaca git", "lazygit"))
+        self.assertIn("Segarkan feed aktif atau semua feed", lookup("alpaca feed", "segarkan"))
         self.assertIn("Ctrl+Alt+M", lookup("ramtop"))
         help_text = subprocess.check_output([self.bin / "pinfetch", "help"], env=self.env, text=True)
         self.assertIn("Ctrl+Alt+M", help_text)

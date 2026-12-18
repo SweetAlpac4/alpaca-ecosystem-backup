@@ -14,4 +14,4 @@ Tekan **F1** di panel mana pun dalam sesi Pinfetch. Kalau F1 dipakai laptop, tek
 | Ctrl+U | Hapus pencarian dan kembali ke semua kategori. |
 | Esc atau F1 | Tutup bantuan dan kembali ke panel tadi. |
 
-Untuk meneruskan **F1** ke aplikasi di dalam tmux, tekan **Ctrl+B** lalu **F1**. Daftar asli tmux tetap tersedia lewat **Ctrl+B** lalu **?**. Di luar tmux, jalankan `pintasan` atau `pintasan emoji`. Gunakan `pintasan --list` untuk keluaran teks.
+Untuk meneruskan **F1** ke aplikasi di dalam tmux, tekan **Ctrl+B** lalu **F1**. Daftar asli tmux tetap tersedia lewat **Ctrl+B** lalu **?**. Di luar tmux, jalankan `pintasan` atau `pintasan emoji`. Cari `alpaca git` atau `alpaca feed` untuk melihat perintah dan tombol di masing-masing aplikasi. Gunakan `pintasan --list` untuk keluaran teks.

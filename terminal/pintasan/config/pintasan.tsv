@@ -49,6 +49,27 @@ Kota	kota kapal	Lihat perahu saat fajar
 Kota	kota bulan	Lihat fase bulan dalam 12 detik
 Kota	kota kembang-api	Lihat pertunjukan kembang api
 Kota	Ctrl+C	Hentikan animasi dan kembali ke prompt kosong
+Alpaca Git	alpaca-git	Buka Hub dan kalender Contribution Garden
+Alpaca Git	1–8 / :	Pindah modul atau cari perintah lewat palet
+Alpaca Git	← / → dan ↑ / ↓	Di Garden, pilih minggu atau hari. Enter buka aktivitas
+Alpaca Git	Y lalu tahun	Di Garden, lihat tahun pilihan. Masukkan 0 untuk rentang berjalan
+Alpaca Git	w / r	Di Garden, perluas kalender atau muat ulang
+Alpaca Git	alpaca-git local	Buka status, staging, dan riwayat repo Git aktif
+Alpaca Git	Tab / Enter	Di Local Git, pindah antara perubahan dan riwayat atau buka diff
+Alpaca Git	Spasi / s / u	Di Local Git, pilih file, stage, atau unstage
+Alpaca Git	c / L	Di Local Git, siapkan commit atau buka LazyGit
+Alpaca Git	b / z	Di Local Git, pilih branch atau lihat stash
+Alpaca Git	S / F / R	Di Repositories, cari di GitHub, buka favorit, atau lihat worktree terakhir
+Alpaca Git	B / i	Di halaman repo, pilih branch. Di README, lihat tautan dan gambar
+Alpaca Git	? / q	Buka bantuan untuk layar aktif atau keluar
+Alpaca Feed	alpaca-feed	Buka RSS, Atom, dan aktivitas GitHub. Bisa juga lewat alpaca-git feed
+Alpaca Feed	j / k dan Enter	Pilih kartu dan buka isinya
+Alpaca Feed	h / l	Pindah antara pustaka, daftar artikel, dan pratinjau
+Alpaca Feed	/ / f	Cari artikel atau filter aktivitas
+Alpaca Feed	b / m / o	Ubah bookmark, tandai sudah dibaca atau belum, atau buka sumber
+Alpaca Feed	a / e / d	Tambah, ubah, atau hapus langganan
+Alpaca Feed	r / R	Segarkan feed aktif atau semua feed
+Alpaca Feed	? / q	Lihat bantuan atau keluar
 Catur	catur bot	Pilih lawan offline, waktu, warna dan tingkat kesulitan
 Catur	r	Lanjutkan partai tersimpan di menu Play Bot
 Catur	↑ ↓ ← → dan Enter	Pilih bidak dan tujuan saat giliranmu
