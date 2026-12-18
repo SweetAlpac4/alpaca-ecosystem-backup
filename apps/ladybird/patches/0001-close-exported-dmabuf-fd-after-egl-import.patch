@@ -1,0 +1,44 @@
+diff --git a/Services/Compositor/OpenGLContext.cpp b/Services/Compositor/OpenGLContext.cpp
+index 7d9acb02..ade868b7 100644
+--- a/Services/Compositor/OpenGLContext.cpp
++++ b/Services/Compositor/OpenGLContext.cpp
+@@ -23,6 +23,7 @@ extern "C" {
+ 
+ #include <AK/HashMap.h>
+ #include <AK/OwnPtr.h>
++#include <AK/ScopeGuard.h>
+ #include <AK/String.h>
+ #include <Compositor/PaintingSurface.h>
+ #include <LibGfx/Bitmap.h>
+@@ -30,6 +31,7 @@ extern "C" {
+ #ifdef USE_VULKAN_DMABUF_IMAGES
+ #    include <LibGfx/VulkanImage.h>
+ #endif
++#include <unistd.h>
+ #include <Compositor/OpenGLContext.h>
+ #include <Compositor/SkiaBackendContext.h>
+ #include <Compositor/SkiaUtils.h>
+@@ -631,6 +633,14 @@ bool OpenGLContext::allocate_vkimage_color_buffer(ColorBuffer& color_buffer, Gfx
+     auto vulkan_image = vulkan_image_or_error.release_value();
+     color_buffer.painting_surface = Gfx::PaintingSurface::create_from_vkimage(*m_skia_backend_context, vulkan_image, origin);
+ 
++    auto dma_buf_fd = vulkan_image->get_dma_buf_fd();
++    if (dma_buf_fd < 0) {
++        dbgln("Compositor: failed to get a DMABUF fd; falling back to a CPU painting surface");
++        free_color_buffer(color_buffer);
++        return false;
++    }
++    auto close_dma_buf_fd = ScopeGuard([dma_buf_fd] { close(dma_buf_fd); });
++
+     EGLAttrib attribs[] = {
+         EGL_WIDTH,
+         size.width(),
+@@ -639,7 +649,7 @@ bool OpenGLContext::allocate_vkimage_color_buffer(ColorBuffer& color_buffer, Gfx
+         EGL_LINUX_DRM_FOURCC_EXT,
+         drm_format,
+         EGL_DMA_BUF_PLANE0_FD_EXT,
+-        vulkan_image->get_dma_buf_fd(), // EGL takes ownership of the fd
++        dma_buf_fd,
+         EGL_DMA_BUF_PLANE0_OFFSET_EXT,
+         0,
+         EGL_DMA_BUF_PLANE0_PITCH_EXT,
