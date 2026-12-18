@@ -1,8 +1,10 @@
 # ZapFast Rosé Pine Moon
 
-Palet mengikuti Ghostty Rosé Pine Moon, dengan panel ungu gelap, aksen Lavender, dan gelembung pesan keluar berwarna Plum. Wallpaper Kucing dan Kota memakai kucing Pinfetch, kota di tepi teluk, dan motif Seigaiha dari [tab baru Ladybird](../ladybird/). Palet dan wallpaper memakai pilihan Moon yang tetap.
+Palet mengikuti Ghostty Rosé Pine Moon, dengan panel ungu gelap, aksen Lavender, dan gelembung pesan keluar berwarna Plum. Di wallpaper **Kucing dan Kota**, kucing belang tiga tidur di atas bantal bermotif Seigaiha di ambang jendela. Di seberang teluk tampak lampu kota dan kereta malam.
 
-![Kucing Pinfetch beristirahat di tepi kota pada malam hari](kucing-kota-moon.png)
+![Kucing belang tiga tidur di ambang jendela dengan latar kota dan teluk di bawah sinar bulan](kucing-kota-moon.png)
+
+Ilustrasi pixel art ini dibuat dengan ImageGen berdasarkan [kucing Pinfetch](../ladybird/rose/rest.png) dan [panorama Kota](../ladybird/rose/bay-moon.png) di tab baru Ladybird. ZapFast memotong gambar 1536 × 1024 piksel dari tengah sesuai ukuran panel percakapan.
 
 ## Pasang dan pulihkan
 
