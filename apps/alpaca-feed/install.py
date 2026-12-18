@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-REVISION = "c7119f10afe0a7f06e0bf70e3e395d1217f5284a"
+REVISION = "c167c7edf484201e21ef63e48a8de7d2e4f317c7"
 SOURCE = "https://github.com/SweetAlpac4/alpaca-git.git"
 COMMANDS = ("alpaca-git", "alpaca-feed")
 
