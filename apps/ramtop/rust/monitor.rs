@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -34,13 +35,14 @@ fn field(input: &str, key: &str) -> Option<u64> {
         .ok()
 }
 
-fn identity(dir: &Path) -> Option<(u64, u8)> {
+fn identity(dir: &Path) -> Option<(u64, u8, i32)> {
     // comm can contain spaces, parentheses and non-UTF8 bytes.
     let data = fs::read(dir.join("stat")).ok()?;
     let rest = data.rsplitn(2, |&c| c == b')').next()?;
     let mut fields = std::str::from_utf8(rest).ok()?.split_whitespace();
     let status = fields.next()?.as_bytes()[0];
-    Some((fields.nth(18)?.parse().ok()?, status))
+    let parent = fields.next()?.parse().ok()?;
+    Some((fields.nth(17)?.parse().ok()?, status, parent))
 }
 
 const LADYBIRD: &str = "/opt/ladybird/bin/ladybird";
@@ -53,10 +55,50 @@ fn is_ladybird(exe: &Path) -> bool {
                 .is_some_and(|name| name.as_encoded_bytes().starts_with(b"ladybird-")))
 }
 
-fn application(exe: &Path, group: &str) -> Option<String> {
-    if is_ladybird(exe) {
-        return Some("Ladybird".into());
+fn alpaca_profile(cmdline: &[u8]) -> bool {
+    let mut args = cmdline.split(|&b| b == 0);
+    while let Some(arg) = args.next() {
+        let path = if arg == b"--profile-path" {
+            args.next()
+        } else {
+            arg.strip_prefix(b"--profile-path=")
+        };
+        if let Some(bytes) = path {
+            let path = Path::new(std::ffi::OsStr::from_bytes(bytes));
+            return path.is_absolute() && path.ends_with("alpacagpt/profile");
+        }
     }
+    false
+}
+
+// Follow only Ladybird processes. The UI owns the profile, even when
+// multiple instances were launched from the same terminal or systemd scope.
+fn browser_name(dir: &Path, exe: &Path, mut parent: i32) -> &'static str {
+    let mut current = dir.to_owned();
+    let mut ui = exe == Path::new(LADYBIRD);
+    for _ in 0..8 {
+        if ui {
+            if fs::read(current.join("cmdline")).is_ok_and(|args| alpaca_profile(&args)) {
+                return "AlpacaGPT";
+            }
+            break;
+        }
+        if parent <= 1 {
+            break;
+        }
+        current.set_file_name(parent.to_string());
+        let Ok(path) = fs::read_link(current.join("exe")) else { break };
+        if !is_ladybird(&path) {
+            break;
+        }
+        ui = path == Path::new(LADYBIRD);
+        let Some((_, _, next)) = identity(&current) else { break };
+        parent = next;
+    }
+    "Ladybird"
+}
+
+fn application(exe: &Path, group: &str) -> Option<String> {
     let raw = exe.file_name()?.to_string_lossy();
     let name = match raw.to_ascii_lowercase().as_str() {
         name if name.starts_with("codex") => {
@@ -83,17 +125,22 @@ fn inspect(dir: &Path, pid: i32, uid: u32) -> Option<(String, u64, Process)> {
     if pid == std::process::id() as i32 || dir.metadata().ok()?.uid() != uid {
         return None;
     }
-    let (started, _) = identity(dir)?;
+    let (started, _, parent) = identity(dir)?;
     let exe = fs::read_link(dir.join("exe")).ok()?;
     let group = fs::read_to_string(dir.join("cgroup")).ok()?;
     let pss = field(&fs::read_to_string(dir.join("smaps_rollup")).ok()?, "Pss:")?;
     if pss == 0 || identity(dir)?.0 != started {
         return None;
     }
-    let name = application(&exe, &group)?;
+    let browser = is_ladybird(&exe);
+    let name = if browser {
+        browser_name(dir, &exe, parent).to_owned()
+    } else {
+        application(&exe, &group)?
+    };
     let scope = group.trim().rsplit('/').next()?;
     // Count helper memory, but let only the browser UI manage its children.
-    let can_stop = if name == "Ladybird" {
+    let can_stop = if browser {
         exe == Path::new(LADYBIRD)
     } else {
         matches!(
@@ -122,7 +169,7 @@ fn inspect(dir: &Path, pid: i32, uid: u32) -> Option<(String, u64, Process)> {
     ))
 }
 
-pub fn ladybird_usage() -> io::Result<(u64, usize)> {
+pub fn browser_usage(target: &str) -> io::Result<(u64, usize)> {
     let uid = unsafe { getuid() };
     let (mut pss, mut count) = (0, 0);
     for entry in fs::read_dir("/proc")?.flatten() {
@@ -134,7 +181,7 @@ pub fn ladybird_usage() -> io::Result<(u64, usize)> {
             continue;
         }
         if let Some((name, kib, _)) = inspect(&path, pid, uid) {
-            if name == "Ladybird" {
+            if name == target {
                 pss += kib;
                 count += 1;
             }
@@ -184,7 +231,7 @@ pub fn memory(kib: u64) -> String {
 impl Process {
     pub fn running(&self) -> bool {
         identity(Path::new(&format!("/proc/{}", self.pid)))
-            .is_some_and(|(start, state)| start == self.started && !matches!(state, b'Z' | b'X'))
+            .is_some_and(|(start, state, _)| start == self.started && !matches!(state, b'Z' | b'X'))
     }
 
     fn terminate(&self) -> io::Result<bool> {
@@ -220,4 +267,52 @@ pub fn stop(processes: &mut Vec<Process>) -> bool {
         }
     });
     failed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn profile_must_be_an_argument_not_a_url() {
+        assert!(alpaca_profile(b"ladybird\0--profile-path=/tmp/xdg/alpacagpt/profile\0"));
+        assert!(!alpaca_profile(b"ladybird\0https://example.org/alpacagpt/profile\0"));
+        assert!(!alpaca_profile(b"ladybird\0--profile-path\0/tmp/notalpacagpt/profile\0"));
+    }
+
+    #[test]
+    fn shared_scope_keeps_distinct_trees_and_only_ui_can_stop() {
+        let root = std::env::temp_dir().join(format!("ramtop-test-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        for (base, expected, args) in [
+            (10000001, "Ladybird", "ladybird\0--profile\0default\0"),
+            (10000011, "AlpacaGPT", "ladybird\0--profile-path\0/tmp/my data/alpacagpt/profile\0"),
+        ] {
+            for (offset, exe) in [
+                (0, LADYBIRD),
+                (1, "/opt/ladybird/libexec/ladybird-hub"),
+                (2, "/opt/ladybird/libexec/ladybird-render"),
+                (3, "/opt/ladybird/libexec/ladybird-media"),
+            ] {
+                let pid = base + offset;
+                let dir = root.join(pid.to_string());
+                fs::create_dir(&dir).unwrap();
+                symlink(exe, dir.join("exe")).unwrap();
+                if offset == 0 {
+                    fs::write(dir.join("cmdline"), args).unwrap();
+                }
+                let stat = format!("{pid} (browser) S {} {}123", pid - 1, "0 ".repeat(17));
+                fs::write(dir.join("stat"), stat).unwrap();
+                fs::write(dir.join("cgroup"), "0::/app-gnome-terminal.scope").unwrap();
+                fs::write(dir.join("smaps_rollup"), "Pss: 42 kB\n").unwrap();
+                let (name, pss, process) = inspect(&dir, pid, unsafe { getuid() }).unwrap();
+                assert_eq!(name, expected);
+                assert_eq!(pss, 42);
+                assert_eq!(process.started, 123);
+                assert_eq!(process.can_stop, offset == 0);
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 }

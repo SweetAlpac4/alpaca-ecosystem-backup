@@ -72,7 +72,34 @@ def start_time(process):
     return int((process / "stat").read_text().rsplit(")", 1)[1].split()[19])
 
 
-def top_applications(limit=5, ladybird_only=False):
+def browser_name(process, executable):
+    # Renderer and helper processes inherit the UI's profile via their parent.
+    for _ in range(8):
+        if executable == LADYBIRD:
+            args = iter((process / "cmdline").read_bytes().split(b"\0"))
+            for arg in args:
+                if arg == b"--profile-path":
+                    value = next(args, b"")
+                elif arg.startswith(b"--profile-path="):
+                    value = arg.split(b"=", 1)[1]
+                else:
+                    continue
+                path = Path(os.fsdecode(value))
+                if path.is_absolute() and path.parts[-2:] == ("alpacagpt", "profile"):
+                    return "AlpacaGPT"
+                break
+            break
+        parent = int((process / "stat").read_bytes().rsplit(b")", 1)[1].split()[1])
+        if parent <= 1:
+            break
+        process = PROC / str(parent)
+        executable = (process / "exe").readlink()
+        if application_name(executable, "") != "Ladybird":
+            break
+    return "Ladybird"
+
+
+def top_applications(limit=5, browser=None):
     apps = defaultdict(list)
     uid = os.getuid()
     own_pid = str(os.getpid())
@@ -84,7 +111,7 @@ def top_applications(limit=5, ladybird_only=False):
                 continue
             started = start_time(process)
             executable = (process / "exe").readlink()
-            if ladybird_only and application_name(executable, "") != "Ladybird":
+            if browser and application_name(executable, "") != "Ladybird":
                 continue
             group = (process / "cgroup").read_text().strip()
             with (process / "smaps_rollup").open() as memory:
@@ -101,7 +128,10 @@ def top_applications(limit=5, ladybird_only=False):
                 and scope.endswith(".scope")
             )
             if name == "Ladybird":
+                name = browser_name(process, executable)
                 can_stop = executable == LADYBIRD
+            if browser and name != browser:
+                continue
             apps[name].append(AppProcess(int(process.name), started, pss, can_stop))
         except OSError:
             # Processes can exit or become inaccessible during the snapshot.
@@ -575,9 +605,10 @@ def activate(app):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--ladybird"]:
-        rows = top_applications(ladybird_only=True)
-        _, pss, processes = rows[0] if rows else ("Ladybird", 0, [])
+    if sys.argv[1:] in (["--ladybird"], ["--alpacagpt"]):
+        browser = "AlpacaGPT" if sys.argv[1] == "--alpacagpt" else "Ladybird"
+        rows = top_applications(browser=browser)
+        _, pss, processes = rows[0] if rows else (browser, 0, [])
         print(f"{format_memory(pss)} · {len(processes)} proses")
         raise SystemExit(0)
     app = Gtk.Application(application_id="local.alpaca.Ramtop")

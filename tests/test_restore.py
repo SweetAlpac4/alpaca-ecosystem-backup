@@ -144,8 +144,9 @@ class RestoreTests(unittest.TestCase):
         result = self.install("--only", "ramtop", "ladybird")
         self.assertEqual(result.returncode, 0, result.stdout)
         command = self.bin / "ramtop"
-        report = subprocess.check_output([command, "--ladybird"], env=self.env, text=True, timeout=5)
-        self.assertRegex(report.strip(), r"^\d+(,\d+)? [MG]iB · \d+ proses$")
+        for flag in ("--ladybird", "--alpacagpt"):
+            report = subprocess.check_output([command, flag], env=self.env, text=True, timeout=5)
+            self.assertRegex(report.strip(), r"^\d+(,\d+)? [MG]iB · \d+ proses$")
         plugin = self.home / ".local/share/ladybird-rose/controls/plugins/generic/librosecontrols.so"
         self.assertEqual(plugin.read_bytes(), (ROOT / "apps/ladybird/controls/plugins/generic/librosecontrols.so").read_bytes())
         plugin.write_bytes(b"local build")

@@ -17,6 +17,8 @@ Installer memakai [versi Python](ramtop) pada arsitektur lain atau glibc yang le
 | `Esc` | Batalkan konfirmasi atau tutup popup. |
 | Pita di telinga | Tutup Ramtop. |
 
-Ramtop menggabungkan memori antarmuka dan proses pendukung Ladybird dalam satu baris. Gunakan `ramtop --ladybird` untuk melihat total PSS dan jumlah proses, termasuk ketika Ladybird berada di luar lima aplikasi terberat. Tombol × meminta konfirmasi untuk menghentikan aplikasi di seluruh profil yang terdeteksi. Untuk melepas satu tab, gunakan [hibernasi di Ladybird](../ladybird/#ramtop-dan-hibernasi-tab).
+Ramtop menampilkan **AlpacaGPT** dan **Ladybird** secara terpisah. Setiap baris menjumlahkan PSS antarmuka, renderer, dan proses pendukung milik aplikasi tersebut. Ramtop mengenali profil khusus `alpacagpt/profile` dari argumen `--profile-path` pada proses utama. Mode `alpacagpt --native` tetap dihitung sebagai AlpacaGPT.
+
+Untuk melihat total PSS dan jumlah proses meski aplikasi tidak masuk lima besar, jalankan `ramtop --alpacagpt` atau `ramtop --ladybird`. Tombol × meminta konfirmasi sebelum mengirim SIGTERM hanya ke proses utama dalam kelompok yang dipilih. Untuk melepas satu tab, gunakan [hibernasi di Ladybird](../ladybird/#ramtop-dan-hibernasi-tab).
 
 Saat dipasang dari sesi GNOME, installer mendaftarkan `Ctrl+Alt+M` untuk `~/.local/bin/ramtop` dan menghormati pintasan khusus yang sudah terdaftar. Jika tombolnya sudah dipakai, pilih kombinasi lain di pengaturan keyboard. Opsi `--home` hanya menyalin peluncur ke direktori uji.

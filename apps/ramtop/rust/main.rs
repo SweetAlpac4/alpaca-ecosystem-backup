@@ -422,8 +422,13 @@ unsafe extern "C" fn activate(app: Ptr, data: Ptr) {
 }
 
 fn main() {
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--ladybird")) {
-        match monitor::ladybird_usage() {
+    let target = match std::env::args_os().nth(1).as_deref().and_then(|arg| arg.to_str()) {
+        Some("--ladybird") => Some("Ladybird"),
+        Some("--alpacagpt") => Some("AlpacaGPT"),
+        _ => None,
+    };
+    if let Some(target) = target {
+        match monitor::browser_usage(target) {
             Ok((pss, count)) => println!("{} · {} proses", memory(pss), count),
             Err(_) => std::process::exit(1),
         }
