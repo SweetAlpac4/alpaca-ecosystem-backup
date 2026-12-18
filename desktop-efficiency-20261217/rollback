@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+restore() {
+    dest="$2/$1"
+    cp -p "$1" "$dest.prev.$$"
+    mv -f "$dest.prev.$$" "$dest"
+}
+case "${1:-all}" in
+  ramtop|panel|all) ;;
+  *) exit 2 ;;
+esac
+if [ "${1:-all}" != panel ]; then
+    restore ramtop "$HOME/.local/bin"
+fi
+if [ "${1:-all}" != ramtop ]; then
+    for file in sonora.py sonora_wave.py sonora_ui.py rose.py; do
+        restore "$file" "$HOME/.config/pinfetch"
+    done
+    restore spotify-panel "$HOME/.local/bin"
+    for file in ghostty.py panel.py; do
+        restore "$file" "$HOME/.local/share/kitty-pinfetch/pinfetch"
+    done
+fi

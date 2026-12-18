@@ -1,0 +1,265 @@
+#!/usr/bin/python3
+"""Sonora controller for the right-hand Pinfetch pane."""
+
+import curses
+import locale
+import os
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+from gi.repository import Gio, GLib
+
+sys.path.insert(0, str(Path.home() / ".config/pinfetch"))
+sys.path.insert(0, str(Path.home() / ".local/share/kitty-pinfetch"))
+import sonora
+from sonora_ui import View
+from sonora_wave import Wave
+
+
+CONTROLS = {" ": "PlayPause", "n": "Next", "b": "Previous",
+            curses.KEY_RIGHT: "Next", curses.KEY_LEFT: "Previous"}
+KEYS = {"\n": "enter", "\r": "enter", curses.KEY_ENTER: "enter", "\x1b": "escape",
+        "\t": "tab", curses.KEY_UP: "up", curses.KEY_DOWN: "down",
+        curses.KEY_BACKSPACE: "backspace", "\x7f": "backspace", "\b": "backspace"}
+
+
+class Panel:
+    def __init__(self, screen):
+        self.view = View(screen)
+        self.wave = Wave()
+        self.wave_view = False
+        self.pool = ThreadPoolExecutor(max_workers=3)
+        self.jobs = {}
+        self.mode = None
+        self.notice = ""
+        self.notice_until = 0
+        self.next_poll = 0
+        self.track = None
+        self.lines = []
+        self.starts = []
+        self.line_index = 0
+        self.lyric_note = ""
+        self.lyric_retry = 0
+        try:
+            self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        except GLib.Error:
+            self.bus = None
+
+    def notify(self, message):
+        self.notice = message
+        self.notice_until = time.monotonic() + 3
+
+    def cancel(self, name):
+        job = self.jobs.pop(name, None)
+        if job:
+            job.cancel()
+
+    def submit(self, name, func, *args):
+        self.cancel(name)
+        self.jobs[name] = self.pool.submit(func, *args)
+
+    def poll(self, now):
+        state, self.status_note = sonora.get_status(self.bus)
+        self.online = state is not None
+        if self.mode and self.status_note == sonora.NOT_RUNNING:
+            self.choose("escape")
+        state = state or {}
+        self.status = state.get("PlaybackStatus", "")
+        self.position = max(0, state.get("Position", 0))
+        self.meta = state.get("Metadata", {})
+        self.next_poll = now + (0.45 if self.status == "Playing" else 1)
+        track = (self.meta.get("mpris:trackid"), self.meta.get("xesam:title"))
+        if track != self.track:
+            self.cancel("lyrics")
+            self.lines = []
+            self.starts = []
+            self.line_index = 0
+            self.lyric_note = "Memuat lirik…"
+            self.lyric_retry = now + 0.35
+            self.track = track
+        if self.meta and not self.mode and not self.wave_view and now >= self.lyric_retry:
+            self.submit("lyrics", sonora.lyrics, self.meta.get("xesam:url") or "")
+            self.lyric_retry = float("inf")
+
+    def lyrics(self, data):
+        state = data.get("state")
+        rows = data.get("lines", [])
+        self.lines = [line["text"] for line in rows]
+        if rows and all(isinstance(line["start_ms"], int) for line in rows):
+            self.starts = [line["start_ms"] for line in rows]
+        self.lyric_note = {"loading": "Memuat lirik…", "instrumental": "Instrumental",
+                           "disabled": "Lirik dinonaktifkan di Sonora"}.get(state, "Lirik belum tersedia")
+        if not rows and state in ("idle", "loading", "failed"):
+            self.lyric_retry = time.monotonic() + (2 if state == "loading" else 10)
+
+    def collect(self):
+        for name, job in list(self.jobs.items()):
+            if not job.done():
+                continue
+            del self.jobs[name]
+            try:
+                result = job.result()
+                if name == "lyrics":
+                    self.lyrics(result)
+                elif name == "choices":
+                    self.items = result
+                    self.list_note = "Tidak ada hasil" if self.searched else "Daftar kosong"
+                elif name == "play":
+                    self.mode = None
+                    self.next_poll = 0
+                    self.notify("Memulai pemutaran…")
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as error:
+                message = str(error) if isinstance(error, RuntimeError) else "Gagal membaca data Sonora"
+                if name == "lyrics":
+                    self.lyric_note = "Gagal memuat lirik, mencoba lagi…"
+                    self.lyric_retry = time.monotonic() + 15
+                elif name == "choices":
+                    self.list_note = message
+                else:
+                    self.notify(message)
+
+    def browse(self, mode, query=""):
+        self.notice = ""
+        self.mode = mode
+        self.query = query
+        self.searched = bool(query)
+        self.editing = mode == "song" and not query
+        self.items = []
+        self.index = 0
+        self.list_note = "Mencari…" if query else "Memuat…"
+        self.submit("choices", sonora.choices, mode, query)
+
+    def choose(self, key):
+        if key == "escape":
+            self.cancel("choices")
+            self.mode = None
+        elif key in ("song", "playlist", "tab"):
+            if key == "tab":
+                key = "playlist" if self.mode == "song" else "song"
+            self.browse(key)
+        elif key == "edit" or (key == "/" and not self.editing):
+            self.editing = True
+        elif key in ("up", "down"):
+            if self.items:
+                if not self.editing:
+                    self.index = (self.index + (1 if key == "down" else -1)) % len(self.items)
+                self.editing = False
+        elif key == "enter" and self.editing:
+            self.browse(self.mode, self.query.strip())
+            self.editing = False
+        elif isinstance(key, tuple):
+            action, self.index = key
+            self.editing = False
+            if action == "play":
+                self.choose("enter")
+        elif self.editing:
+            if key == "backspace":
+                self.query = self.query[:-1]
+            elif key == "\x15":
+                self.query = ""
+            elif isinstance(key, str) and len(key) == 1 and key.isprintable() and len(self.query) < 200:
+                self.query += key
+        elif key == "enter" and self.items and "play" not in self.jobs:
+            self.submit("play", sonora.play, self.items[self.index])
+        elif key == "o":
+            self.open_app()
+        elif key == "q":
+            self.choose("escape")
+
+    def open_app(self):
+        try:
+            sonora.launch_sonora()
+            self.notify("Membuka Sonora…")
+            self.next_poll = 0
+        except GLib.Error:
+            self.notify("Sonora gagal dibuka")
+
+    def handle(self, key):
+        if self.view.small and key not in ("escape", "o"):
+            return
+        if self.mode:
+            self.choose(key)
+        elif key == "o":
+            self.open_app()
+        elif key in ("s", "/", "p"):
+            if self.online:
+                self.browse("playlist" if key == "p" else "song")
+            else:
+                self.notify("Buka Sonora dahulu dengan o")
+        elif key in ("v", "l", "tab"):
+            self.wave_view = not self.wave_view if key == "tab" else key == "v"
+            if not self.wave_view and not self.lines and "lyrics" not in self.jobs:
+                self.lyric_retry = 0
+        elif key in ("up", "down") and self.lines and not self.starts:
+            step = 1 if key == "down" else -1
+            self.line_index = max(0, min(len(self.lines) - 1, self.line_index + step))
+        elif key in CONTROLS and self.online:
+            try:
+                sonora.call(self.bus, sonora.PLAYER, CONTROLS[key])
+                self.next_poll = 0
+            except GLib.Error:
+                self.notify("Sonora tidak menerima perintah")
+
+    def mouse(self):
+        _, x, y, _, pressed = curses.getmouse()
+        if pressed & curses.BUTTON4_PRESSED:
+            return "up"
+        if pressed & curses.BUTTON5_PRESSED:
+            return "down"
+        if pressed & curses.BUTTON1_PRESSED:
+            for row, left, right, action in self.view.hits:
+                if y == row and left <= x < right:
+                    return action
+        return None
+
+    def run(self, screen):
+        while True:
+            now = time.monotonic()
+            if now >= self.next_poll:
+                self.poll(now)
+            if now >= self.notice_until:
+                self.notice = ""
+            self.collect()
+            visualizing = (self.wave_view and not self.mode and self.status == "Playing"
+                           and screen.getmaxyx()[0] >= 11)
+            if not visualizing:
+                self.wave.stop()
+            screen.timeout(50 if visualizing else 150)
+            self.view.draw(self)
+            try:
+                key = screen.get_wch()
+                key = self.mouse() if key == curses.KEY_MOUSE else KEYS.get(key, key)
+            except curses.error:
+                continue
+            if key == "q" and not self.mode:
+                if os.getenv("PINFETCH_GHOSTTY") == "1" and os.getenv("TMUX_PANE"):
+                    subprocess.run(["tmux", "display-message", "-d", "3500",
+                                    "Buka panel Sonora lagi dengan Ctrl+b lalu Shift+s"],
+                                   stderr=subprocess.DEVNULL)
+                return
+            self.handle(key)
+
+    def close(self):
+        self.wave.stop()
+        self.pool.shutdown(wait=False, cancel_futures=True)
+        self.view.cover.update(None)
+
+
+def main(screen):
+    curses.curs_set(0)
+    curses.set_escdelay(35)
+    curses.mouseinterval(0)
+    curses.mousemask(curses.BUTTON1_PRESSED | curses.BUTTON4_PRESSED | curses.BUTTON5_PRESSED)
+    panel = Panel(screen)
+    try:
+        panel.run(screen)
+    finally:
+        panel.close()
+
+
+if __name__ == "__main__":
+    locale.setlocale(locale.LC_ALL, "")
+    curses.wrapper(main)
