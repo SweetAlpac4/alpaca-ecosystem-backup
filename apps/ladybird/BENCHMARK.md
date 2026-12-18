@@ -88,3 +88,63 @@ python3 -B benchmark-rendering.py ladybird ~/.local/opt/ladybird-2026.51.1/bin/l
 | 31–35 detik setelah tutup | 592,45 | 273,01 | 8,08 | 63,86 | 46,72 | 114,82 |
 
 Kenaikan PSS proses GPU sesudah tutup tab 213,50 MiB terhadap baseline terjadi meskipun penghitung cache Skia sudah turun ke 8,08 MiB. glibc melaporkan lebih banyak blok teralokasi dan ruang bebas di arena. Penghitung ini tidak menunjukkan call site atau residensi masing-masing alokasi. Proses render melaporkan 20 koleksi GC dibanding satu pada blank, dengan satu dokumen berstatus destroyed masih tercatat dari lima entri dokumen di sampel terakhir. `gc.live_external_bytes` yang dilaporkan adalah 47,08 MiB. Perlu pelacakan referensi untuk mengaitkan hitungan itu dengan dokumen atau objek tertentu. Bukti ada di `/tmp/alpaca-render-stats.jsonl` dan `/tmp/alpaca-render-stats/stats/`.
+
+## Protokol retensi berulang
+
+Setiap browser dipakai bergantian, dalam satu sesi dan profil kosong untuk satu rangkaian. Satu jendela kosong tetap terbuka. Setiap siklus membuat jendela melalui WebDriver dengan hint tab, menyamakan viewport ke 1100 × 620 CSS px, menjalankan rute portofolio yang sama hingga Fishing, lalu menutup jendela workload. Pengukuran diambil pada +60 detik setiap siklus. Siklus terakhir juga mengukur +30, +120, dan +300 detik dari selesainya perintah penutupan. Blank awal diberi 20 detik untuk settle. Probe WebGL tambahan dan screenshot dimatikan pada mode retensi.
+
+PSS per PID dan start ticks berasal dari `smaps_rollup`. Kolom `Pss_Anon`, `Pss_File` dan `Pss_Shmem` membedakan jenis halaman fisik. Sampel terpilih juga menjumlahkan PSS VMA di `smaps` menurut nama mapping. Sebuah mapping berkas privat dapat berisi halaman anonymous copy-on-write, jadi klasifikasi VMA dapat berbeda dengan kelas halaman dari rollup. Penghitung DRM berasal dari `fdinfo`, dideduplikasi per DRM client dalam satu proses. Satu buffer bisa dihitung oleh lebih dari satu client dan dapat berbagi RAM sistem, sehingga penghitung tersebut disimpan terpisah dari PSS.
+
+Jalankan perintah berikut secara serial dari `apps/ladybird`. Setiap output directory di bawah `out` harus baru. Logger internal Ladybird mengambil sampel setiap 100 ms, sehingga perbandingan CPU dengan Firefox tidak dipakai sebagai kesimpulan di rangkaian ini.
+
+```sh
+out=$(mktemp -d /tmp/alpaca-retention.XXXXXX)
+driver="$HOME/.local/opt/ladybird-2026.51.1/bin/ladybird-driver"
+python3 -B benchmark-rendering.py ladybird "$driver" "$out/ladybird-portfolio" --windowed --retention-cycles 10 --stats > "$out/ladybird-portfolio.jsonl"
+python3 -B benchmark-rendering.py firefox /snap/bin/geckodriver "$out/firefox-portfolio" --windowed --retention-cycles 10 > "$out/firefox-portfolio.jsonl"
+for fixture in canvas2d webgl2; do
+  python3 -B benchmark-rendering.py ladybird "$driver" "$out/ladybird-$fixture" --windowed --retention-cycles 1 --stats --fixture "$fixture" > "$out/ladybird-$fixture.jsonl"
+  python3 -B benchmark-rendering.py firefox /snap/bin/geckodriver "$out/firefox-$fixture" --windowed --retention-cycles 1 --fixture "$fixture" > "$out/firefox-$fixture.jsonl"
+done
+python3 -B summarize-retention.py "$out"/*.jsonl --csv "$out/samples.csv"
+```
+
+Fixture Canvas 2D membuat delapan canvas 1024 × 1024, menggambar hasilnya ke satu canvas yang terlihat dan memeriksa piksel hasil. Fixture WebGL 2 membuat delapan tekstur RGBA8 1024 × 1024 dan framebuffer yang lengkap, memeriksa satu piksel, lalu mempresentasikan hasilnya ke canvas. Keduanya menjaga resource hidup selama dokumen aktif, kemudian browser menutup dokumen. Probe dapat membedakan jalur Canvas 2D dan WebGL 2 serta memeriksa apakah retensi juga terjadi tanpa JavaScript dan aset portofolio.
+
+### Ladybird 2026.51.1, sepuluh siklus pada satu sesi
+
+Viewport selama kesepuluh workload tepat 1100 × 620 CSS px, DPR 1,25. Tabel berisi sampel sesaat pada +60 detik, dalam MiB. PSS dari proses pembantu lain juga masuk total.
+
+| Siklus | PSS total | GPU | Renderer |
+|---:|---:|---:|---:|
+| Blank | 227,89 | 59,61 | 27,04 |
+| 1 | 466,14 | 185,03 | 112,52 |
+| 2 | 417,26 | 152,39 | 120,46 |
+| 3 | 514,35 | 196,71 | 131,19 |
+| 4 | 548,65 | 197,37 | 137,28 |
+| 5 | 553,06 | 198,00 | 136,53 |
+| 6 | 560,98 | 200,47 | 142,26 |
+| 7 | 569,45 | 202,26 | 144,32 |
+| 8 | 580,15 | 202,90 | 145,34 |
+| 9 | 560,72 | 198,92 | 154,75 |
+| 10 | 539,13 | 204,37 | 148,06 |
+
+PSS GPU mulai mendatar sekitar 197–204 MiB sejak siklus 4. PSS renderer masih cenderung naik dengan fluktuasi hingga akhir pengamatan. PSS total mencapai rentang 539–580 MiB pada enam siklus terakhir. Dari siklus 7–10, descriptor DMA-BUF tetap bertambah 16 objek per siklus, sehingga PSS yang mendatar tidak menunjukkan bahwa resource bersama sudah stabil.
+
+| Idle sesudah siklus 10 | PSS total (MiB) | GPU (MiB) | Renderer (MiB) |
+|---:|---:|---:|---:|
+| 30 s | 539,13 | 204,37 | 148,06 |
+| 60 s | 539,13 | 204,37 | 148,06 |
+| 120 s | 540,56 | 204,37 | 149,48 |
+| 300 s | 540,57 | 204,37 | 149,48 |
+
+| Proses | Anon blank | Anon +300 s | File blank | File +300 s | Shmem blank | Shmem +300 s |
+|---|---:|---:|---:|---:|---:|---:|
+| GPU | 24,48 | 118,54 | 35,09 | 41,81 | 0,04 | 44,02 |
+| Renderer | 14,28 | 119,14 | 12,75 | 25,39 | 0,01 | 4,96 |
+
+Tabel terakhir memakai `Pss_Anon`, `Pss_File`, dan `Pss_Shmem` dalam MiB. Pada +300 s, cache Skia 25,67 MiB. Arena glibc GPU melaporkan 48,19 MiB allocated dan 23,62 MiB free, dibanding 14,38 dan 0,79 MiB saat blank. Memori PSS anonim tidak dapat diatribusikan sepenuhnya ke angka glibc. Penghitung renderer melaporkan 181 siklus GC, satu dokumen destroyed yang masih tercatat, dan 48,09 MiB live external.
+
+Observer fdinfo mulai pada siklus 7. Pada siklus 7 hingga 10, objek ekspor di proses compositor adalah 115/290,9 MiB, 131/330,8 MiB, 147/370,6 MiB dan 163/410,4 MiB. Di sekitar +271 s, 160 dari 163 objek memiliki `count=1` dan tepat satu descriptor di proses GPU, mewakili 392,35 MiB ukuran objek ekspor. Inode yang dipegang sampai sampel +300 s bisa diverifikasi melalui JSONL observer. Tidak ada koreksi PSS atau estimasi VRAM yang diturunkan dari ukuran ekspor tersebut.
+
+Artefak lokal sementara ada di `/tmp/alpaca-retention.LuVy5R/`: log benchmark `ladybird-portfolio.jsonl`, stats internal pada `ladybird-portfolio/stats/`, serta `ladybird-portfolio-fds.jsonl` dan `ladybird-portfolio-idle-fd-refs.json`.

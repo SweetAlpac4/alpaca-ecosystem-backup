@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Canvas 2D backing-store lifetime</title>
+<canvas width="1024" height="1024" style="width: 512px; height: 512px"></canvas>
+<script>
+try {
+    const visible = document.querySelector('canvas').getContext('2d', {alpha: false});
+    const surfaces = [];
+    for (let index = 0; index < 8; index++) {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1024;
+        const context = canvas.getContext('2d', {alpha: false});
+        context.fillStyle = 'rgb(64, 128, 192)';
+        context.fillRect(0, 0, 1024, 1024);
+        visible.drawImage(canvas, index * 128, 0, 128, 1024);
+        surfaces.push(canvas);
+    }
+    const pixel = Array.from(visible.getImageData(0, 0, 1, 1).data);
+    window.surfaces = surfaces;
+    window.fixtureResult = {ok: pixel.join(',') === '64,128,192,255', pixel, surfaces: surfaces.length};
+} catch (error) {
+    window.fixtureResult = {ok: false, error: String(error)};
+}
+</script>

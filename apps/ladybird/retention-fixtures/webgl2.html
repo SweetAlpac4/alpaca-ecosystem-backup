@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>WebGL 2 framebuffer and texture lifetime</title>
+<canvas width="1024" height="1024" style="width: 512px; height: 512px"></canvas>
+<script>
+try {
+    const gl = document.querySelector('canvas').getContext('webgl2', {alpha: false, antialias: false});
+    if (!gl)
+        throw Error('WebGL 2 unavailable');
+
+    const surfaces = [];
+    for (let index = 0; index < 8; index++) {
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1024, 1024);
+        const framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
+            throw Error('Incomplete framebuffer');
+        gl.clearColor(0, 1, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        surfaces.push({texture, framebuffer});
+    }
+    const pixel = new Uint8Array(4);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.blitFramebuffer(0, 0, 1024, 1024, 0, 0, 1024, 1024, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    const error = gl.getError();
+    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    window.surfaces = surfaces;
+    window.fixtureResult = {
+        ok: error === gl.NO_ERROR && pixel.join(',') === '0,255,0,255',
+        pixel: Array.from(pixel), error, surfaces: surfaces.length,
+        renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null,
+    };
+} catch (error) {
+    window.fixtureResult = {ok: false, error: String(error)};
+}
+</script>
