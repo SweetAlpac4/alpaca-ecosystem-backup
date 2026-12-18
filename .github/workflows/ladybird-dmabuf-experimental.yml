@@ -80,24 +80,6 @@ jobs:
           sudo apt-get clean
           snapshot 'after build prerequisites'
 
-      - name: Install repository-pinned Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache vcpkg source downloads
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ladybird-source/Build/alpaca-experimental/vcpkg_downloads
-          key: ladybird-vcpkg-downloads-${{ runner.os }}-${{ runner.arch }}-2026.51.1
-
-      - name: Record disk after Rust and cache setup
-        shell: bash
-        run: |
-          {
-            printf '\n=== after Rust and cache setup ===\n'
-            df -h /
-            du -sh "$RUNNER_TEMP/ladybird-source/Build/alpaca-experimental/vcpkg_downloads" 2>/dev/null || true
-          } | tee -a "$RUNNER_TEMP/ladybird-disk-usage.log"
-
       - name: Fetch upstream source and apply persistent patch
         shell: bash
         run: |
@@ -120,10 +102,32 @@ jobs:
           git diff --stat
           snapshot 'after upstream source and patch'
 
+      - name: Install repository-pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.98.0'
+          components: rustfmt, clippy
+
+      - name: Cache vcpkg source downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ladybird-source/Build/alpaca-experimental/vcpkg_downloads
+          key: ladybird-vcpkg-downloads-${{ runner.os }}-${{ runner.arch }}-2026.51.1
+
+      - name: Record disk after Rust and cache setup
+        shell: bash
+        run: |
+          {
+            printf '\n=== after Rust and cache setup ===\n'
+            df -h /
+            du -sh "$RUNNER_TEMP/ladybird-source/Build/alpaca-experimental/vcpkg_downloads" 2>/dev/null || true
+          } | tee -a "$RUNNER_TEMP/ladybird-disk-usage.log"
+
       - name: Configure stripped Release build
         shell: bash
         run: |
           set -Eeuo pipefail
+          cd "$RUNNER_TEMP/ladybird-source"
           BUILD_DIR="$RUNNER_TEMP/ladybird-source/Build/alpaca-experimental"
           snapshot() {
             {
@@ -145,6 +149,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          cd "$RUNNER_TEMP/ladybird-source"
           BUILD_DIR="$RUNNER_TEMP/ladybird-source/Build/alpaca-experimental"
           snapshot() {
             {
@@ -163,6 +168,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          cd "$RUNNER_TEMP/ladybird-source"
           BUILD_DIR="$RUNNER_TEMP/ladybird-source/Build/alpaca-experimental"
           snapshot() {
             {
