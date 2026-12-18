@@ -28,6 +28,8 @@ Pemulihan hanya menyalin berkas tema, peluncur dan unit systemd. Perintah `apply
 
 Systemd menerima permintaan di `127.0.0.1:27461`. Setiap permintaan menjalankan proses singkat untuk mengirim halaman lokal. Ladybird bisa berbagi perender antartab baru. [Hasil pengujian RAM dan CPU](benchmark.md) mencakup satu, tiga dan lima tab.
 
+Untuk pengembangan engine dan pengujian alpaca.web.id, lihat [baseline rendering](BENCHMARK.md), [temuan kompatibilitas](RENDERING_ISSUES.md), [inventaris kustomisasi dan jalur build](PATCHES.md), serta [checkpoint](PROGRESS.md).
+
 ## Tombol jendela ala macOS
 
 ![Ikon saat kursor berada di atas tombol](controls-hover.png)
