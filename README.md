@@ -4,13 +4,32 @@ Ini setup terminal Linux yang kupakai sehari-hari. Di Ghostty, Pinfetch menampil
 
 Saat pindah laptop, pilih sendiri dari **14 modul**. Kamu bisa mengambil animasi Kota saja, memasang semua panel, atau membawa aplikasi tertentu. Modul yang dilewati tetap seperti semula.
 
-[Isi backup](#isi-backup) · [Kebutuhan sistem](REQUIREMENTS.md) · [Pintasan](#pintasan-di-ghostty) · [Unduh sebagian](#unduh-sebagian-repo) · [Lisensi dan kredit](#lisensi-dan-kredit)
+[Galeri](#galeri) · [Pindah laptop](#pindah-laptop) · [Isi backup](#isi-backup) · [Kebutuhan sistem](REQUIREMENTS.md) · [Pintasan](#pintasan-di-ghostty) · [Unduh sebagian](#unduh-sebagian-repo) · [Lisensi dan kredit](#lisensi-dan-kredit)
 
-![Demo Kota di terminal dengan perahu, kereta, kucing dan perubahan cuaca](docs/kota.gif)
+![Ghostty dan tmux dengan panel Pinfetch di atas dan Sonora di kanan](desktop-efficiency-20261217/final-terminal.png)
 
-*Jalankan `kota demo` untuk melihat satu hari di teluk dalam 36 detik.*
+*Ghostty dengan tema Rosé Pine Moon, Pinfetch, dan Sonora.*
 
 **Pinfetch** adalah proyek kolaborasi [SweetAlpac4](https://github.com/SweetAlpac4) dan [Napoleonnnnn](https://github.com/Napoleonnnnn). Kode asalnya ada di [Napoleonnnnn/kitty-pinfetch](https://github.com/Napoleonnnnn/kitty-pinfetch). Backup ini menyertakan [versi yang terintegrasi dengan Ghostty, tmux dan Zsh](terminal/pinfetch/).
+
+## Galeri
+
+Klik gambar untuk membuka versi penuh.
+
+| Alpaca Git | Alpaca Feed |
+| --- | --- |
+| [![Status Git dan riwayat commit dari worktree uji](docs/previews/alpaca-git.png)](docs/previews/alpaca-git.png) | [![Timeline Alpaca Feed dengan artikel dan panel preview](docs/previews/alpaca-feed.png)](docs/previews/alpaca-feed.png) |
+| Worktree, staging dan riwayat di Alpaca Mode. [Pasang atau pulihkan](apps/alpaca-feed/) | RSS, Atom dan aktivitas GitHub. [Panduan Feed](https://github.com/SweetAlpac4/alpaca-git/blob/main/FEED.md) *(perlu akses repo)* |
+
+| Catur | Pintasan |
+| --- | --- |
+| [![Partai catur lokal di Ghostty](docs/previews/catur.png)](docs/previews/catur.png) | [![Katalog Pintasan dengan hasil pencarian lirik](docs/previews/pintasan.png)](docs/previews/pintasan.png) |
+| [Panduan Catur](apps/catur/) | [Panduan Pintasan](terminal/pintasan/) |
+
+| Kota | Ladybird |
+| --- | --- |
+| [![Kota tepi teluk di panel Ghostty](desktop-efficiency-20261217/final-city.png)](desktop-efficiency-20261217/final-city.png) | [![Tab baru Ladybird dengan tema Rosé Pine](apps/ladybird/preview.png)](apps/ladybird/preview.png) |
+| Jalankan `kota demo` atau [lihat animasi 36 detik](docs/kota.gif). | [Panduan tema dan kontrol jendela](apps/ladybird/) |
 
 ## Pindah laptop
 
@@ -25,6 +44,13 @@ cd alpaca-ecosystem-backup
 1. Ketik nomor atau nama modul, misalnya `1 2 3 4 5 7` atau `terminal mayrell`. Keduanya memilih lima modul terminal dan kit Mayrell untuk Codex.
 2. Periksa folder tujuan dan daftar yang akan dipasang. Menu juga mencetak perintah yang bisa disimpan untuk laptop berikutnya.
 3. Ketik `y` untuk memasang pilihan. Tekan Enter tanpa mengetik apa pun untuk batal.
+
+<details>
+<summary>Lihat screenshot menu restore</summary>
+
+![Menu restore dengan pilihan modul terminal dan aplikasi](docs/previews/restore.png)
+
+</details>
 
 Di terminal interaktif, `./restore.py` langsung membuka menu. Gunakan `./restore.py --list` untuk melihat daftar saja. Tambahkan `--dry-run` untuk melihat rencana tanpa menulis berkas.
 
