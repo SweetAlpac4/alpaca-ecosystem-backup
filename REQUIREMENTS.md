@@ -125,3 +125,15 @@ flatpak install --user https://sonorahq.github.io/sonora/sonora.flatpakref
 ./restore.py --only sonora
 spotify-panel
 ```
+
+## Alpaca Feed
+
+[Alpaca Feed](apps/alpaca-feed/) memakai terminal UTF-8, SQLite sistem dan xdg-open. Kompilasi memerlukan Rust, Cargo, linker C dan header SQLite. Siapkan jaringan untuk pengambilan crate pertama atau gunakan cache Cargo yang lengkap.
+
+```sh
+sudo apt install cargo rustc build-essential pkg-config libsqlite3-dev xdg-utils
+./restore.py --only alpaca-feed --install-deps
+alpaca-feed
+```
+
+Restore standar memakai hasil build release lokal yang mutakhir jika tersedia. Pada clone baru, restore standar menyalin source dan peluncur secara luring. Peluncur akan menjalankan Cargo pada pemakaian pertama.

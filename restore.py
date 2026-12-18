@@ -29,6 +29,7 @@ APPS = {
     "ramtop": "Popup RAM kucing piksel dan pintasan Ctrl+Alt+M di GNOME",
     "ladybird": "Tab baru Rosé Pine, sinkronisasi Ghostty dan tombol jendela ala macOS",
     "zapfast": "Palet Ghostty Rosé Pine Moon dan wallpaper Kucing dan Kota untuk ZapFast",
+    "alpaca-feed": "Pembaca RSS, Atom dan aktivitas GitHub di terminal",
 }
 COMPONENTS = {**TERMINAL, **APPS}
 GROUPS = {"terminal": TERMINAL, "apps": APPS}
@@ -104,7 +105,7 @@ def plan(selected, args, home):
         command += ["--home", str(home)]
     if args.install_deps:
         command.append("--install-deps")
-        online = [app for app in ("web", "nonton") if app in selected]
+        online = [app for app in ("web", "nonton", "alpaca-feed") if app in selected]
         if online:
             print(f"Dependensi untuk {', '.join(online)} dapat diunduh melalui jaringan.")
     if args.dry_run or args.pick:
