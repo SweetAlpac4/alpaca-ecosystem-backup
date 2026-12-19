@@ -84,6 +84,9 @@ mux new-window -d "$panel"
 sleep 1
 test "$(streams)" = 1
 gdbus call --session --dest org.mpris.MediaPlayer2.AlpacaSonora \
+    --object-path /org/mpris/MediaPlayer2 --method org.freedesktop.DBus.Properties.Get \
+    org.mpris.MediaPlayer2 DesktopEntry | grep -q alpacasonora
+gdbus call --session --dest org.mpris.MediaPlayer2.AlpacaSonora \
     --object-path /org/mpris/MediaPlayer2 --method org.mpris.MediaPlayer2.Player.Next >/dev/null
 wait_for beta
 mux send-keys Left

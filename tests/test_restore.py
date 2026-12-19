@@ -335,6 +335,12 @@ class RestoreTests(unittest.TestCase):
                      config / "config", config / "boxes.conf", runtime / "assets/sample.gif"]
         programs = [self.bin / "pinfetch", self.bin / "spotify-panel", config / "sonora_local.py",
                     runtime / "pinfetch/gif_cache.py"]
+        logo = self.home / ".local/share/icons/alpacasonora.png"
+        desktop = self.home / ".local/share/applications/alpacasonora.desktop"
+        self.assertIn(f"Icon={logo}", desktop.read_text())
+        self.assertIn('NoDisplay=true', desktop.read_text())
+        artwork = logo.read_bytes()
+        logo.unlink()
         original = [p.read_bytes() for p in programs]
         for path in protected + programs:
             path.write_bytes(b"custom")
@@ -342,6 +348,10 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertTrue(all(p.read_bytes() == b"custom" for p in protected))
         self.assertEqual([p.read_bytes() for p in programs], original)
+        self.assertEqual(logo.read_bytes(), artwork)
+        logo.write_bytes(b"custom")
+        self.assertEqual(self.install("--only", "sonora", "--runtime-only").returncode, 0)
+        self.assertEqual(logo.read_bytes(), b"custom")
         self.assertNotEqual(self.install("--only", "ghostty", "--runtime-only").returncode, 0)
 
     def test_pinfetch_update_keeps_preferences_and_other_launchers(self):

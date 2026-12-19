@@ -165,6 +165,20 @@ def restore_terminal(selected, *, runtime_only=False):
                     continue
                 if item.is_file() and "__pycache__" not in item.parts:
                     files[destination / item.relative_to(source)] = item.read_bytes()
+        if name == "sonora":
+            # MPRIS clients resolve DesktopEntry via Gio even when the app is hidden from menus.
+            icon = data / "icons/alpacasonora.png"
+            desktop = data / "applications/alpacasonora.desktop"
+            template = (root / "desktop/alpacasonora.desktop.in").read_text()
+            if any(c in str(path) for path in (bin_dir, icon) for c in "\n\r"):
+                raise ValueError("Jalur desktop tidak boleh memuat baris baru")
+            launcher = str(bin_dir / "spotify-panel").replace("%", "%%")
+            for char in ('\\', '"', "`", "$"):
+                launcher = launcher.replace(char, "\\" + char)
+            files[desktop] = template.replace("@PANEL@", launcher.replace("\\", "\\\\")).replace(
+                "@ICON@", str(icon).replace("\\", "\\\\")).encode()
+            if not (runtime_only and icon.exists()):
+                files[icon] = (root / "desktop/alpacasonora.png").read_bytes()
         if name == "ghostty":
             files[config / "pinfetch/latar.tmux.conf"] = (root / "latar.tmux.conf").read_bytes()
 

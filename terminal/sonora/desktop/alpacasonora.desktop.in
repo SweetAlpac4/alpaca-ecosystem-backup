@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Alpaca Sonora
+Comment=Music player for the terminal
+NoDisplay=true
+Terminal=true
+Exec="@PANEL@"
+Icon=@ICON@
+Categories=AudioVideo;Audio;Player;

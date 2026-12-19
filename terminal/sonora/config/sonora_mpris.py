@@ -7,7 +7,8 @@ ROOT = "org.mpris.MediaPlayer2"
 PLAYER = ROOT + ".Player"
 METHODS = ("Next", "Previous", "Pause", "PlayPause", "Stop", "Play")
 STATIC = {
-    ROOT: {"Identity": ("s", "Alpaca Sonora"), "CanQuit": ("b", False),
+    ROOT: {"Identity": ("s", "Alpaca Sonora"), "DesktopEntry": ("s", "alpacasonora"),
+           "CanQuit": ("b", False),
            "CanRaise": ("b", False), "HasTrackList": ("b", False),
            "SupportedUriSchemes": ("as", []), "SupportedMimeTypes": ("as", [])},
     PLAYER: {"CanControl": ("b", True), "CanPlay": ("b", True),
