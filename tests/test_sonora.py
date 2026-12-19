@@ -72,7 +72,7 @@ class SonoraTests(unittest.TestCase):
             import sonora_daemon as daemon
         except ImportError:
             self.skipTest("Gio unavailable")
-        controller = Mock(local=None)
+        controller = Mock(backend=None)
         client = Mock()
         item = dict(title="Song", link="spotify:track:example", subtitle="Artist")
         daemon.Daemon.command(controller, client, "play", 1, item)
@@ -122,10 +122,10 @@ class LocalFiles(unittest.TestCase):
 
     def test_idle_shutdown_only_retains_opted_in_active_playback(self):
         from sonora_daemon import Daemon
-        daemon = Mock(local=Mock(keep=True, status="Playing"), shutdown_timer=0)
+        daemon = Mock(backend=Mock(keep=True, status="Playing"), shutdown_timer=0)
         with patch("sonora_daemon.GLib.timeout_add") as schedule:
             Daemon.idle_shutdown(daemon)
             schedule.assert_not_called()
-            daemon.local.status = "Paused"
+            daemon.backend.status = "Paused"
             Daemon.idle_shutdown(daemon)
             schedule.assert_called_once_with(1200, daemon.loop.quit)

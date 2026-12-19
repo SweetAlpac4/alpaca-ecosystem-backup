@@ -42,6 +42,7 @@ def connect():
                 Path(path).unlink(missing_ok=True)
                 with socket.socket(socket.AF_UNIX) as listener:
                     listener.bind(path)
+                    os.chmod(path, 0o600)
                     listener.listen(64)
                     fd = listener.fileno()
                     daemon = Path(__file__).with_name("sonora_daemon.py")

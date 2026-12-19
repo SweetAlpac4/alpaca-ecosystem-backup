@@ -101,8 +101,11 @@ class Library:
 
 
 class Player:
+    lyrics = staticmethod(lyrics)
+
     def __init__(self, root, keep, changed, notice):
         self.library = Library(root)
+        self.choices = self.library.choices
         import gi
         gi.require_version("Gst", "1.0")
         from gi.repository import Gst

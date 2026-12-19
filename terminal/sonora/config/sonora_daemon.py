@@ -100,7 +100,7 @@ class Daemon:
         self.wave_timer = self.shutdown_timer = self.refresh_timer = self.lyric_timer = 0
         self.track = self.lyrics = self.snapshot = None
         self.playing = False
-        self.bus = self.local = self.controls = None
+        self.bus = self.backend = self.controls = None
         GLibUnix.fd_add_full(0, listener.fileno(), READ, self.accept, None)
         for sig in (signal.SIGINT, signal.SIGTERM):
             GLibUnix.signal_add_full(0, sig, self.loop.quit)
@@ -108,7 +108,7 @@ class Daemon:
         self.refresh()
 
     def idle_shutdown(self):
-        if self.local and self.local.keep and self.local.status == "Playing":
+        if self.backend and self.backend.keep and self.backend.status == "Playing":
             if self.shutdown_timer:
                 GLib.source_remove(self.shutdown_timer)
                 self.shutdown_timer = 0
@@ -127,7 +127,7 @@ class Daemon:
         client.send(*self.snapshot)
         if self.lyrics:
             client.send(*self.lyrics)
-        elif self.local and not self.lyric_timer and (None, "lyrics") not in self.jobs:
+        elif self.backend and not self.lyric_timer and (None, "lyrics") not in self.jobs:
             self.load_lyrics()
         return True
 
@@ -136,18 +136,18 @@ class Daemon:
             client.send(*message)
 
     def start_local(self, client, folder, keep):
-        if self.local:
-            if str(self.local.library.root) != folder:
+        if self.backend:
+            if str(self.backend.library.root) != folder:
                 client.send("notice", "Folder lain sedang aktif")
             elif keep:
-                self.local.keep = True
+                self.backend.keep = True
             return
         if self.snapshot[1]:
             client.send("notice", "Tutup Sonora desktop sebelum memutar musik lokal")
             return
         try:
             from sonora_local import Player
-            self.local = Player(folder, keep, self.changed,
+            self.backend = Player(folder, keep, self.changed,
                                 lambda msg: self.broadcast("notice", msg))
         except (ImportError, ValueError, OSError, RuntimeError, GLib.Error) as exc:
             client.send("notice", str(exc) if isinstance(exc, RuntimeError) else
@@ -156,13 +156,13 @@ class Daemon:
         self.wave.local = True
         self.changed()
 
-    def stop_local(self):
-        if self.local:
+    def stop_backend(self):
+        if self.backend:
             if self.controls:
                 self.controls.close()
                 self.controls = None
-            self.local.close()
-            self.local = None
+            self.backend.close()
+            self.backend = None
             self.wave.stop()
             self.wave.local = False
 
@@ -173,10 +173,10 @@ class Daemon:
             client.width = max(0, min(1024, int(args[0])))
             self.start_wave()
         elif name == "open":
-            if self.local and self.local.status == "Playing":
-                client.send("notice", "Jeda musik lokal sebelum membuka Sonora")
+            if self.backend and self.backend.status == "Playing":
+                client.send("notice", "Jeda musik sebelum membuka Sonora")
                 return
-            self.stop_local()
+            self.stop_backend()
             self.changed()
             try:
                 sonora.launch_sonora()
@@ -185,8 +185,8 @@ class Daemon:
                 client.send("notice", "Sonora gagal dibuka")
         elif name == "control" and args[0] in ("PlayPause", "Next", "Previous"):
             try:
-                if self.local:
-                    self.local.control(args[0])
+                if self.backend:
+                    self.backend.control(args[0])
                 elif self.bus:
                     sonora.call(self.bus, sonora.PLAYER, args[0])
                 self.changed()
@@ -196,13 +196,13 @@ class Daemon:
         elif name == "cancel":
             self.cancel((client, "choices"))
         elif name == "choices" and args[1] in ("song", "playlist"):
-            choices = self.local.library.choices if self.local else sonora.choices
+            choices = self.backend.choices if self.backend else sonora.choices
             self.submit((client, name), args[0], choices, *args[1:])
         elif name == "play":
             choice = sonora.Choice(**args[1])
-            if self.local:
+            if self.backend:
                 try:
-                    self.local.play(choice.link)
+                    self.backend.play(choice.link)
                 except (RuntimeError, OSError, GLib.Error):
                     client.send(name, args[0], "Gagal memutar pilihan lokal", None)
                     self.changed()
@@ -259,12 +259,9 @@ class Daemon:
 
     def load_lyrics(self):
         self.lyric_timer = 0
-        if self.local and not self.clients:
+        if self.backend and not self.clients:
             return
-        if self.local:
-            from sonora_local import lyrics
-        else:
-            lyrics = sonora.lyrics
+        lyrics = self.backend.lyrics if self.backend else sonora.lyrics
         self.submit((None, "lyrics"), None, lyrics, self.track[-1])
 
     def start_wave(self):
@@ -306,18 +303,18 @@ class Daemon:
         if not self.bus or self.bus.is_closed():
             self.connect_bus()
         state, note = sonora.get_status(self.bus)
-        if self.local and state is not None:
-            self.stop_local()
+        if self.backend and state is not None:
+            self.stop_backend()
             self.broadcast("notice", "Beralih ke Sonora desktop")
-        if self.local:
-            state, note = self.local.snapshot(), ""
+        if self.backend:
+            state, note = self.backend.snapshot(), ""
             if self.bus and not self.bus.is_closed():
                 from sonora_mpris import Controls
                 try:
                     if not self.controls or self.controls.bus != self.bus:
                         if self.controls:
                             self.controls.close()
-                        self.controls = Controls(self.bus, self.local)
+                        self.controls = Controls(self.bus, self.backend)
                     self.controls.update(state)
                 except GLib.Error:
                     pass  # local playback also works without a session bus
@@ -334,7 +331,7 @@ class Daemon:
             self.snapshot = snapshot
             self.broadcast(*snapshot)
         if track != self.track:
-            if self.local and self.track and track[0] != self.track[0]:
+            if self.backend and self.track and track[0] != self.track[0]:
                 self.wave.stream_changed()
             self.track = track
             self.lyrics = None
@@ -345,7 +342,7 @@ class Daemon:
         # Signals trigger immediate updates. This timer corrects position drift
         # and recovers from players that omit PropertiesChanged or Seeked.
         self.refresh_timer = 0
-        if note != NOT_RUNNING and (not self.local or self.playing or not self.bus):
+        if note != NOT_RUNNING and (not self.backend or self.playing or not self.bus):
             self.refresh_timer = GLib.timeout_add(2000 if self.playing else 5000, self.refresh)
 
     def run(self):
@@ -356,7 +353,7 @@ class Daemon:
                 client.close()
             for key in list(self.jobs):
                 self.cancel(key)
-            self.stop_local()
+            self.stop_backend()
             self.wave.close()
             self.pool.shutdown(cancel_futures=True)
 
