@@ -327,15 +327,18 @@ if __name__ == "__main__":
                             help="Soloist dengan pairing Sonora Flatpak yang sudah ditutup")
         source.add_argument("--desktop", action="store_true", help="Ikuti desktop, buka dengan tombol o")
         source.add_argument("--catalog-login", action="store_true", help="Izin baca katalog dengan PKCE")
+        parser.add_argument("--jukebox", action="store_true", help="Pakai callback PKCE Alpi’s Jukebox")
         source.add_argument("--local", type=Path, metavar="FOLDER", help="Putar audio lokal tanpa GUI")
         parser.add_argument("--keep-playing", action="store_true", help="Lanjutkan pemutaran setelah q")
         opts = parser.parse_args()
+        if opts.jukebox and not opts.catalog_login:
+            parser.error("--jukebox memerlukan --catalog-login")
         spotify = opts.spotify
         if not (opts.local or opts.desktop or opts.catalog_login or spotify):
             spotify = default_profile()
         if opts.catalog_login:
             from sonora_oauth import login
-            login()
+            login(jukebox=opts.jukebox)
             raise SystemExit
         if opts.keep_playing and not (opts.local or spotify):
             parser.error("--keep-playing memerlukan --local atau mode Spotify")

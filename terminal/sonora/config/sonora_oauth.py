@@ -1,6 +1,8 @@
 """Optional read-only Web API catalog. Soloist handles playback independently."""
 import base64
 import hashlib
+import getpass
+import re
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import secrets
@@ -15,6 +17,8 @@ from sonora import Choice
 from sonora_soloist import URI
 
 REDIRECT = "http://127.0.0.1:8989/login"
+JUKEBOX_REDIRECT = "http://127.0.0.1:4389/callback"
+SCOPES = {"playlist-read-private", "playlist-read-collaborative"}
 TOKEN = "https://accounts.spotify.com/api/token"
 API = "https://api.spotify.com/v1/"
 LOCK = threading.Lock()
@@ -62,11 +66,22 @@ class Callback(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         args = parse_qs(url.query)
-        if (self.headers.get("Host") != "127.0.0.1:8989" or url.path != "/login"
-                or args.get("state") != [self.server.nonce]):
+        expected = self.server.redirect
+        if self.headers.get("Host") != expected.netloc or url.netloc or url.scheme:
             self.send_error(400)
             return
-        self.server.code = args.get("code", [""])[0]
+        if url.path == self.server.start_path:
+            self.send_response(302)
+            self.send_header("Location", self.server.authorize)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            return
+        if (url.path != expected.path or args.get("state") != [self.server.nonce]
+                or len(args.get("code", [])) > 1 or self.server.code is not None):
+            self.send_error(400)
+            return
+        self.server.code = "" if "error" in args else args.get("code", [""])[0]
         self.send_response(200)
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -74,21 +89,26 @@ class Callback(BaseHTTPRequestHandler):
         self.wfile.write(b"Return to your terminal. You can close this window.")
 
 
-def login():
+def login(*, jukebox=False, client=None):
     import webbrowser
-    client = input("Spotify Developer Client ID (tanpa secret) > ").strip()
-    if not client.isascii() or not client.isalnum() or len(client) != 32:
+    redirect = JUKEBOX_REDIRECT if jukebox else REDIRECT
+    target = urlsplit(redirect)
+    if client is None:
+        client = getpass.getpass("Spotify Developer Client ID (tanpa secret) > ").strip()
+    if not re.fullmatch(r"[a-fA-F0-9]{32}", client):
         raise SystemExit("Client ID tidak valid")
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     try:
-        with HTTPServer(("127.0.0.1", 8989), Callback) as server:
+        with HTTPServer((target.hostname, target.port), Callback) as server:
+            server.redirect = target
+            server.start_path = "/authorize/" + secrets.token_urlsafe(18)
             server.nonce, server.code, server.timeout = secrets.token_urlsafe(32), None, 1
-            url = "https://accounts.spotify.com/authorize?" + urlencode(dict(
-                response_type="code", client_id=client, state=server.nonce, redirect_uri=REDIRECT,
+            server.authorize = "https://accounts.spotify.com/authorize?" + urlencode(dict(
+                response_type="code", client_id=client, state=server.nonce, redirect_uri=redirect,
                 code_challenge=challenge, code_challenge_method="S256",
-                scope="playlist-read-private playlist-read-collaborative"))
-            if not webbrowser.open(url):
+                scope=" ".join(sorted(SCOPES)), show_dialog="true"))
+            if not webbrowser.open("http://" + target.netloc + server.start_path):
                 raise SystemExit("Browser tidak tersedia")
             deadline = time.monotonic()+180
             while server.code is None and time.monotonic() < deadline:
@@ -96,7 +116,9 @@ def login():
             if not server.code:
                 raise SystemExit("Login dibatalkan atau kedaluwarsa")
         result = request(TOKEN, dict(grant_type="authorization_code", code=server.code,
-                                     redirect_uri=REDIRECT, client_id=client, code_verifier=verifier))
+                                     redirect_uri=redirect, client_id=client, code_verifier=verifier))
+        if not SCOPES.issubset(result.get("scope", "").split()) or not result.get("refresh_token"):
+            raise SystemExit("Izin playlist belum lengkap. Keyring tidak diubah.")
         vault(client, result["refresh_token"])
     except (OSError, GLib.Error, ImportError, ValueError, KeyError, RuntimeError):
         raise SystemExit("Login katalog gagal. Periksa redirect URI dan keyring.") from None
@@ -139,15 +161,16 @@ def catalog(mode, query, cancelled=None):
         path = "me/playlists"
 
     rows = []
-    for offset in range(0, 500, 50):
+    limit = 10 if path.endswith("/albums") else 50
+    for offset in range(0, 500, limit):
         if cancelled and cancelled.is_set():
             return []
         if path == "search":
             fields = urlencode(dict(q=query, type=kind, limit=10))
             page = request(API+"search?"+fields, access=token)[kind+"s"]
         else:
-            page = request(API+path+f"?limit=50&offset={offset}", access=token)
-        for item in page["items"][:50]:
+            page = request(API+path+f"?limit={limit}&offset={offset}", access=token)
+        for item in page["items"][:limit]:
             if path.endswith("/items") and item:
                 item = item.get("item") or item.get("track")
             if not item or not URI.fullmatch(item.get("uri") or ""):

@@ -155,6 +155,39 @@ class Soloist(unittest.TestCase):
 
 
 class Catalog(unittest.TestCase):
+    def test_artist_page_limit(self):
+        with patch.object(oauth, "access", return_value="fixture"), patch.object(
+                oauth, "request", side_effect=[dict(items=[], next="ignored"), dict(items=[])]) as request:
+            oauth.catalog("song", ">"+ARTIST)
+            self.assertEqual([c.args[0].split("?")[1] for c in request.call_args_list],
+                             ["limit=10&offset=0", "limit=10&offset=10"])
+
+    def test_jukebox_pkce(self):
+        server = Mock(code=None)
+        def callback():
+            server.code = "fixture"
+        server.handle_request.side_effect = callback
+        result = dict(scope="playlist-read-private playlist-read-collaborative", refresh_token="fixture")
+        with patch.object(oauth, "HTTPServer") as http, patch("webbrowser.open") as browser, \
+                patch.object(oauth, "request", return_value=result) as exchange, \
+                patch.object(oauth, "vault") as vault, patch("builtins.print"):
+            http.return_value.__enter__.return_value = server
+            oauth.login(jukebox=True, client="a"*32)
+            http.assert_called_once_with(("127.0.0.1", 4389), oauth.Callback)
+            self.assertNotIn("a"*32, browser.call_args.args[0])
+            fields = oauth.parse_qs(oauth.urlsplit(server.authorize).query)
+            self.assertEqual(fields["redirect_uri"], ["http://127.0.0.1:4389/callback"])
+            self.assertEqual(set(fields["scope"][0].split()), set(result["scope"].split()))
+            self.assertEqual(fields["code_challenge_method"], ["S256"])
+            self.assertEqual(exchange.call_args.args[1]["redirect_uri"], fields["redirect_uri"][0])
+            vault.assert_called_once_with("a"*32, "fixture")
+            vault.reset_mock()
+            result["scope"] = "playlist-read-private"
+            server.code = None
+            with self.assertRaises(SystemExit):
+                oauth.login(jukebox=True, client="a"*32)
+            vault.assert_not_called()
+
     @patch.object(oauth, "access", return_value="fixture")
     @patch.object(oauth, "request")
     def test_read_only_catalog(self, request, access):
@@ -182,7 +215,8 @@ class Catalog(unittest.TestCase):
         for state, host, allowed in [("wrong", "127.0.0.1:8989", False),
                                      ("ok", "localhost:8989", False),
                                      ("ok", "127.0.0.1:8989", True)]:
-            receiver = Mock(server=SimpleNamespace(nonce="ok", code=None),
+            receiver = Mock(server=SimpleNamespace(nonce="ok", code=None, start_path="/begin",
+                                                   redirect=oauth.urlsplit(oauth.REDIRECT)),
                             path="/login?code=fixture&state="+state, headers={"Host": host})
             oauth.Callback.do_GET(receiver)
             self.assertEqual(receiver.server.code == "fixture", allowed)
