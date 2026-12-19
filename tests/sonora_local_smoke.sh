@@ -1,0 +1,114 @@
+#!/bin/bash
+# Optional Linux integration test with a private bus, audio server and null sink.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+for tool in dbus-run-session pipewire pipewire-pulse wireplumber pw-cli pw-dump pw-record tmux gdbus; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
+done
+work=$(mktemp -d /tmp/sonora-smoke.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+./restore.py --home "$work" --only sonora >/dev/null
+export HOME=$work XDG_RUNTIME_DIR=$work/run
+unset DISPLAY WAYLAND_DISPLAY TMUX TMUX_PANE XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME \
+      PULSE_SERVER PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR PULSE_RUNTIME_PATH
+mkdir -m700 -p "$work/run" "$work/.config/wireplumber/wireplumber.conf.d" "$work/music"
+cat >"$work/.config/wireplumber/wireplumber.conf.d/10-fixture.conf" <<'EOF'
+wireplumber.profiles = {
+  main = {
+    monitor.alsa = disabled
+    monitor.alsa-midi = disabled
+    monitor.bluez = disabled
+    monitor.bluez-midi = disabled
+    monitor.v4l2 = disabled
+    monitor.libcamera = disabled
+  }
+}
+EOF
+python3 - <<'PY'
+from array import array
+from math import sin, tau
+from pathlib import Path
+import wave
+
+root = Path.home() / "music"
+for name, hz in (("alpha", 440), ("beta", 880)):
+    with wave.open(str(root / (name + ".wav")), "wb") as output:
+        output.setparams((2, 2, 48000, 0, "NONE", ""))
+        second = array("h", (int(8192 * sin(hz * tau * i / 48000))
+                            for i in range(48000) for channel in range(2)))
+        for _ in range(30):
+            output.writeframes(second)
+(root / "alpha.lrc").write_text("[00:00.00]Fixture lyrics")
+(root / "list.m3u").write_text("beta.wav\nalpha.wav\n")
+PY
+dbus-run-session -- bash -eu <<'SESSION'
+cd "$HOME"
+export PULSE_SINK=alpaca_fixture
+panel=$HOME/.local/bin/spotify-panel
+mux() { tmux -S "$HOME/run/test" -f /dev/null "$@"; }
+cleanup() {
+    mux kill-server 2>/dev/null || true
+    kill "$pw" "${pulse:-}" "${manager:-}" 2>/dev/null || true
+    wait || true
+}
+pipewire >pw.log 2>&1 & pw=$!
+trap cleanup EXIT
+sleep .5
+wireplumber >wp.log 2>&1 & manager=$!
+pipewire-pulse >pulse.log 2>&1 & pulse=$!
+sleep 1
+pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=alpaca_fixture media.class=Audio/Sink object.linger=true audio.position=[ FL FR ] }'
+sleep 1
+wait_for() {
+    for i in {1..100}; do
+        if mux capture-pane -p -t :0 | grep -Fq "$1"; then return; fi
+        sleep .05
+    done
+    mux capture-pane -p -t :0
+    echo "Timed out waiting for $1" >&2
+    exit 1
+}
+streams() {
+    pw-dump -N | python3 -c '
+import json, sys
+print(sum((n.get("info") or {}).get("props", {}).get("media.class") == "Stream/Output/Audio"
+          for n in json.load(sys.stdin)))'
+}
+mux new-session -d -x 47 -y 28 "$panel" --local "$HOME/music" --keep-playing
+wait_for alpha
+mux send-keys Space
+wait_for 'Fixture lyrics'
+mux send-keys v
+wait_for '▁▁'
+mux new-window -d "$panel"
+sleep 1
+test "$(streams)" = 1
+gdbus call --session --dest org.mpris.MediaPlayer2.AlpacaSonora \
+    --object-path /org/mpris/MediaPlayer2 --method org.mpris.MediaPlayer2.Player.Next >/dev/null
+wait_for beta
+mux send-keys Left
+wait_for alpha
+mux send-keys p
+wait_for list
+mux send-keys Enter
+wait_for beta
+mux send-keys /
+wait_for 'Judul atau artis'
+mux send-keys a l p h a Enter
+wait_for 'Hasil pencarian'
+wait_for '› alpha'
+mux send-keys Down Enter
+wait_for 'Memutar'
+mux kill-server
+sleep 2
+test "$(streams)" = 1
+mux new-session -d -x 47 -y 28 "$panel"
+wait_for alpha
+mux send-keys Space
+wait_for Dijeda
+mux send-keys q
+sleep 2
+test "$(streams)" = 0
+test ! -S "$XDG_RUNTIME_DIR/pinfetch-$(id -u)/sonora.sock"
+echo "Sonora local playback, MPRIS, queue and cleanup passed."
+SESSION
