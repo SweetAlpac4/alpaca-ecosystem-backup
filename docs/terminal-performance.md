@@ -144,6 +144,20 @@ Satu sesi 30 menit per versi di Xvfb. Ghostty menjalankan Pinfetch dan panel mus
 
 | Proses | RSS | PSS | USS | SwapPss | Pss_Shmem | CPU % | PSS + SwapPss |
 |---|---:|---:|---:|---:|---:|---:|---:|
+| Ghostty awal | 316780 / 332356 | 229209 / 251799 | 212976 / 219264 | 0 / 138864 | 19515 / 19515 | 155,431 | 248069 → 229037 |
+| Ramtop awal | 190096 / 201424 | 106060 / 125628 | 90472 / 94848 | 0 / 81544 | 1488 / 1488 | 0,001 | 125624 → 105040 |
+| tmux klien awal | 7188 / 7188 | 1019 / 1173 | 516 / 520 | 0 / 580 | 0 / 0 | 0,0 | 1125 → 1024 |
+| tmux server awal | 6936 / 8004 | 3161 / 4233 | 2748 / 3816 | 0 / 368 | 0 / 0 | 0,253 | 1592 → 4485 |
+| Pinfetch awal | 23804 / 23804 | 11602 / 11964 | 11092 / 11092 | 0 / 5784 | 0 / 0 | 0,142 | 11769 → 11624 |
+| TUI awal | 23656 / 23656 | 10947 / 11365 | 10380 / 10384 | 0 / 7608 | 0 / 0 | 0,376 | 11179 → 10970 |
+| Daemon awal | 33436 / 33448 | 16757 / 17306 | 15952 / 16120 | 0 / 10100 | 0 / 0 | 0,012 | 17172 → 16656 |
+| Ghostty baru | 177596 / 332888 | 105277 / 243682 | 80504 / 217512 | 133348 / 140988 | 19434 / 19446 | 111,921 | 233707 → 235857 |
+| Ramtop baru | 111240 / 202052 | 41351 / 120283 | 17476 / 94544 | 76936 / 81488 | 1554 / 1554 | 0,001 | 109962 → 115089 |
+| tmux klien baru | 6492 / 7216 | 552 / 1160 | 56 / 512 | 580 / 596 | 0 / 0 | 0,0 | 966 → 1148 |
+| tmux server baru | 4656 / 5184 | 1154 / 1549 | 780 / 1032 | 420 / 424 | 0 / 0 | 0,356 | 1374 → 1582 |
+| Pinfetch baru | 17120 / 21696 | 4924 / 9829 | 4372 / 8956 | 4568 / 4904 | 0 / 0 | 0,18 | 9381 → 9773 |
+| TUI baru | 11696 / 17688 | 2674 / 8996 | 2240 / 8232 | 5988 / 6476 | 0 / 0 | 0,253 | 8548 → 8931 |
+| Daemon baru | 19388 / 32764 | 3370 / 17069 | 2608 / 15992 | 13336 / 14304 | 0 / 0 | 0,0 | 16510 → 16987 |
 
 Tiap versi mempertahankan identitas tujuh PID yang diukur. Zsh, Xvfb, bus privat, pengukur dan helper lain ikut dalam biaya cgroup saat berjalan di grup yang sama. CPU Ghostty didominasi rendering software. Grup uji awal diberi kuota 115% setelah sekitar sembilan menit. Grup baru memakai kuota itu sejak awal. Ada periode kedua sesi tumpang tindih dan tekanan swap pada keduanya. Perbandingan CPU Ghostty atau pemakaian total cgroup tidak mengisolasi efek perubahan panel.
 
