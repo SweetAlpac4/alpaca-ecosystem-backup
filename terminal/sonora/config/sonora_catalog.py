@@ -79,4 +79,5 @@ def cached_lyrics(link):
 
 
 def choices(mode, query, cancelled):
-    raise RuntimeError("Masukkan URI atau tautan Spotify")
+    from sonora_oauth import catalog
+    return catalog(mode, query, cancelled)

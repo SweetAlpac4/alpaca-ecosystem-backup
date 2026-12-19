@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1] / "terminal/sonora"
 sys.path.insert(0, str(ROOT / "config"))
 try:
     import sonora_soloist as solo
+    import sonora_oauth as oauth
     import sonora_catalog as catalog
 except (ImportError, ValueError) as error:
     raise unittest.SkipTest("Requires PyGObject with Soup 3") from error
@@ -151,6 +152,40 @@ class Soloist(unittest.TestCase):
         with patch("sonora_wave.subprocess.run", return_value=Mock(stdout=json.dumps(nodes))):
             self.assertEqual(_sonora_serial(spotify_pid=2), 102)
             self.assertIsNone(_sonora_serial(spotify_pid=3))
+
+
+class Catalog(unittest.TestCase):
+    @patch.object(oauth, "access", return_value="fixture")
+    @patch.object(oauth, "request")
+    def test_read_only_catalog(self, request, access):
+        row = dict(uri=TRACK, name="Test")
+        for query, resource in ((">"+ALBUM, "tracks"), (">"+ARTIST, "albums"), (">"+PLAYLIST, "items")):
+            request.return_value = dict(items=[dict(item=row) if resource == "items" else row])
+            self.assertEqual(oauth.catalog("song", query)[0].link, TRACK)
+            self.assertIn("/"+resource+"?", request.call_args.args[0])
+        request.return_value = dict(tracks=dict(items=[row]))
+        self.assertEqual(oauth.catalog("song", "test")[0].title, "Test")
+        request.side_effect = [dict(items=[row], next="https://bad.invalid"), dict(items=[row])]
+        self.assertEqual(len(oauth.catalog("playlist", "")), 2)
+        self.assertTrue(all(c.args[0].startswith(oauth.API) for c in request.call_args_list))
+
+    def test_refresh_rotation(self):
+        result = dict(access_token="fixture", expires_in=3600, refresh_token="next")
+        with patch.object(oauth, "_access", None), patch.object(oauth, "vault", return_value=(
+                "client", "old")) as vault, patch.object(oauth, "request", return_value=result) as request:
+            self.assertEqual(oauth.access(), oauth.access())
+            request.assert_called_once()
+            vault.assert_called_with("client", "next")
+
+    def test_callback_checks_nonce_and_loopback_host(self):
+        from types import SimpleNamespace
+        for state, host, allowed in [("wrong", "127.0.0.1:8989", False),
+                                     ("ok", "localhost:8989", False),
+                                     ("ok", "127.0.0.1:8989", True)]:
+            receiver = Mock(server=SimpleNamespace(nonce="ok", code=None),
+                            path="/login?code=fixture&state="+state, headers={"Host": host})
+            oauth.Callback.do_GET(receiver)
+            self.assertEqual(receiver.server.code == "fixture", allowed)
 
 
 class Lifecycle(unittest.TestCase):

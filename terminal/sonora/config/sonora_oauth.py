@@ -1,0 +1,155 @@
+"""Optional read-only Web API catalog. Soloist handles playback independently."""
+import base64
+import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import secrets
+import threading
+import time
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import Request, build_opener, ProxyHandler
+
+import gi
+from gi.repository import GLib
+from sonora import Choice
+from sonora_catalog import NoRedirect
+from sonora_soloist import URI
+
+REDIRECT = "http://127.0.0.1:8989/login"
+TOKEN = "https://accounts.spotify.com/api/token"
+API = "https://api.spotify.com/v1/"
+LOCK = threading.Lock()
+_access = None
+
+
+def vault(client=None, refresh=None):
+    gi.require_version("Secret", "1")
+    from gi.repository import Secret
+    schema = Secret.Schema.new("io.github.SweetAlpac4.Sonora", Secret.SchemaFlags.NONE,
+                               {"role": Secret.SchemaAttributeType.STRING})
+    attrs = {"role": "catalog"}
+    if client is not None:
+        ok = Secret.password_store_sync(schema, attrs, Secret.COLLECTION_DEFAULT,
+                                        "Alpaca Sonora catalog", json.dumps([client, refresh]), None)
+        if not ok:
+            raise RuntimeError("Keyring tidak tersedia")
+    else:
+        data = Secret.password_lookup_sync(schema, attrs, None)
+        if not data:
+            raise RuntimeError("Gunakan URI atau --catalog-login")
+        return json.loads(data)
+
+
+def request(url, fields=None, access=None):
+    req = Request(url, data=urlencode(fields).encode() if fields else None)
+    if access:
+        req.add_header("Authorization", "Bearer " + access)
+    try:
+        with build_opener(ProxyHandler({}), NoRedirect).open(req, timeout=8) as response:
+            return json.loads(response.read(2 << 20))
+    except (OSError, ValueError):
+        raise RuntimeError("Katalog Spotify tidak tersedia") from None
+
+
+class Callback(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        url = urlsplit(self.path)
+        args = parse_qs(url.query)
+        if (self.headers.get("Host") != "127.0.0.1:8989" or url.path != "/login"
+                or args.get("state") != [self.server.nonce]):
+            self.send_error(400)
+            return
+        self.server.code = args.get("code", [""])[0]
+        self.send_response(200)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
+        self.wfile.write(b"Return to your terminal. You can close this window.")
+
+
+def login():
+    import webbrowser
+    client = input("Spotify Developer Client ID (tanpa secret) > ").strip()
+    if not client.isascii() or not client.isalnum() or len(client) != 32:
+        raise SystemExit("Client ID tidak valid")
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    try:
+        with HTTPServer(("127.0.0.1", 8989), Callback) as server:
+            server.nonce, server.code, server.timeout = secrets.token_urlsafe(32), None, 1
+            url = "https://accounts.spotify.com/authorize?" + urlencode(dict(
+                response_type="code", client_id=client, state=server.nonce, redirect_uri=REDIRECT,
+                code_challenge=challenge, code_challenge_method="S256",
+                scope="playlist-read-private playlist-read-collaborative"))
+            if not webbrowser.open(url):
+                raise SystemExit("Browser tidak tersedia")
+            deadline = time.monotonic()+180
+            while server.code is None and time.monotonic() < deadline:
+                server.handle_request()
+            if not server.code:
+                raise SystemExit("Login dibatalkan atau kedaluwarsa")
+        result = request(TOKEN, dict(grant_type="authorization_code", code=server.code,
+                                     redirect_uri=REDIRECT, client_id=client, code_verifier=verifier))
+        vault(client, result["refresh_token"])
+    except (OSError, GLib.Error, ImportError, ValueError, KeyError, RuntimeError):
+        raise SystemExit("Login katalog gagal. Periksa redirect URI dan keyring.") from None
+    print("Izin baca katalog tersimpan di keyring.")
+
+
+def access():
+    global _access
+    with LOCK:
+        if _access and time.monotonic() < _access[1]:
+            return _access[0]
+        try:
+            client, refresh = vault()
+            token = request(TOKEN, dict(grant_type="refresh_token", refresh_token=refresh, client_id=client))
+            if token.get("refresh_token"):
+                vault(client, token["refresh_token"])
+            _access = (token["access_token"], time.monotonic()+int(token["expires_in"])-60)
+            return _access[0]
+        except (GLib.Error, ValueError, KeyError, ImportError):
+            raise RuntimeError("Periksa --catalog-login dan keyring") from None
+
+
+def catalog(mode, query, cancelled=None):
+    kind = "playlist" if mode == "playlist" else "track"
+    if cancelled and cancelled.is_set():
+        return []
+    token = access()
+    # Only use fixed API paths and validated IDs. Never forward tokens to paging URLs.
+    detail = URI.fullmatch(query[1:]) if query.startswith(">") else None
+    if detail and detail[1] != "track":
+        resource = {"artist": "albums", "album": "tracks", "playlist": "items"}[detail[1]]
+        path = f"{detail[1]}s/{detail[2]}/{resource}"
+    elif query:
+        for prefix in ("album", "artist", "playlist"):
+            if query.startswith(prefix + ":"):
+                kind, query = prefix, query.split(":", 1)[1].strip()
+                break
+        path = "search"
+    else:
+        path = "me/playlists"
+
+    rows = []
+    for offset in range(0, 500, 50):
+        if cancelled and cancelled.is_set():
+            return []
+        if path == "search":
+            fields = urlencode(dict(q=query, type=kind, limit=10))
+            page = request(API+"search?"+fields, access=token)[kind+"s"]
+        else:
+            page = request(API+path+f"?limit=50&offset={offset}", access=token)
+        for item in page["items"][:50]:
+            if path.endswith("/items") and item:
+                item = item.get("item") or item.get("track")
+            if not item or not URI.fullmatch(item.get("uri") or ""):
+                continue
+            artists = ", ".join(a["name"] for a in item.get("artists", []))
+            rows.append(Choice(item["name"], artists or item.get("type", kind).title(), item["uri"]))
+        if path == "search" or not page.get("next"):
+            break
+    return rows
