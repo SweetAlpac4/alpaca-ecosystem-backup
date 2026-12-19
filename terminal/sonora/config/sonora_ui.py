@@ -109,6 +109,10 @@ class Cover:
 class View:
     def __init__(self, screen):
         self.screen = screen
+        # Mark blanks with a nonvisual attribute. ncurses then writes spaces
+        # instead of EL, preserving tmux's reusable extended Unicode cells.
+        if os.environ.get("TMUX") and hasattr(screen, "bkgdset"):
+            screen.bkgdset(" ", curses.A_PROTECT)
         self.cover = Cover()
         self.tabby = Tabby()
         self.offline_key = None
