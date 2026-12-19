@@ -325,6 +325,25 @@ class RestoreTests(unittest.TestCase):
         self.assertFalse((self.home / ".local/share").exists())
         self.assertFalse((self.home / ".local/state").exists())
 
+    def test_panel_runtime_update_preserves_desktop_and_shell(self):
+        result = self.install("--only", "pinfetch", "sonora")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        config = self.home / ".config/pinfetch"
+        runtime = self.home / ".local/share/kitty-pinfetch"
+        protected = [self.home / ".zshrc", config / "ghostty.tmux.conf",
+                     config / "sonora.tmux.conf", config / "images/ayame.gif",
+                     config / "config", config / "boxes.conf", runtime / "assets/sample.gif"]
+        programs = [self.bin / "pinfetch", self.bin / "spotify-panel", config / "sonora_local.py",
+                    runtime / "pinfetch/gif_cache.py"]
+        original = [p.read_bytes() for p in programs]
+        for path in protected + programs:
+            path.write_bytes(b"custom")
+        result = self.install("--only", "pinfetch", "sonora", "--runtime-only")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(all(p.read_bytes() == b"custom" for p in protected))
+        self.assertEqual([p.read_bytes() for p in programs], original)
+        self.assertNotEqual(self.install("--only", "ghostty", "--runtime-only").returncode, 0)
+
     def test_pinfetch_update_keeps_preferences_and_other_launchers(self):
         result = self.install("--only", "pinfetch", "kota")
         self.assertEqual(result.returncode, 0, result.stdout)

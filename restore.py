@@ -95,7 +95,10 @@ def plan(selected, args, home):
     if missing:
         raise ValueError("Modul belum diunduh. Jalankan " +
                          shlex.join(["git", "sparse-checkout", "add", *missing]))
-    if "pinfetch" in selected:
+    if args.runtime_only:
+        command.append("--runtime-only")
+        print("Perbarui program panel saja. Konfigurasi, integrasi shell dan gambar tetap.")
+    elif "pinfetch" in selected:
         print("Pinfetch memperbarui blok startup Zsh di .zshrc.")
     if "mayrell" in selected:
         print("Mayrell menyalin kit saja. Aktivasi Codex dilakukan terpisah.")
@@ -139,7 +142,7 @@ def zsh_config(rc, setup_files):
     return text.rstrip("\n") + "\n\n" + block
 
 
-def restore_terminal(selected):
+def restore_terminal(selected, *, runtime_only=False):
     home = Path.home()
     config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
     data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share")
@@ -156,6 +159,8 @@ def restore_terminal(selected):
         for directory, destination in destinations.items():
             source = root / directory
             for item in source.rglob("*"):
+                if runtime_only and directory != "bin" and item.suffix != ".py":
+                    continue
                 if item.name == "cuaca.json" or item.is_symlink():
                     continue
                 if item.is_file() and "__pycache__" not in item.parts:
@@ -167,12 +172,13 @@ def restore_terminal(selected):
         sys.path.insert(0, str(ROOT / "terminal/pinfetch/runtime"))
         from pinfetch import paths, setup_files
 
-        files[paths.DATA_DIR / "assets/sample.gif"] = files[paths.CONFIG_DIR / "images/sample.gif"]
         files[paths.LAUNCHER] = setup_files.LAUNCHER_TEXT.format(data=str(paths.DATA_DIR)).encode()
-        init = (paths.PACKAGE_DIR / "shell/init.zsh").read_text()
-        files[paths.SHELL_DIR / "init.zsh"] = init.replace("@PINFETCH@", str(paths.LAUNCHER)).encode()
-        rc = paths.RC_FILES["zsh"]
-        files[rc] = zsh_config(rc, setup_files).encode()
+        if not runtime_only:
+            files[paths.DATA_DIR / "assets/sample.gif"] = files[paths.CONFIG_DIR / "images/sample.gif"]
+            init = (paths.PACKAGE_DIR / "shell/init.zsh").read_text()
+            files[paths.SHELL_DIR / "init.zsh"] = init.replace("@PINFETCH@", str(paths.LAUNCHER)).encode()
+            rc = paths.RC_FILES["zsh"]
+            files[rc] = zsh_config(rc, setup_files).encode()
 
     # User preferences are initial defaults. Later restores update the programs.
     preferences = {
@@ -225,6 +231,8 @@ def main():
     parser.add_argument("--exclude", nargs="+", action="extend", type=module_name, choices=(*COMPONENTS, *GROUPS),
                         metavar="NAMA", help="Lewati modul atau grup dari --all atau --only")
     parser.add_argument("--dry-run", action="store_true", help="Tampilkan rencana tanpa menulis berkas")
+    parser.add_argument("--runtime-only", action="store_true",
+                        help="Perbarui hanya program Pinfetch dan/atau Sonora tanpa konfigurasi")
     parser.add_argument("--install-deps", action="store_true",
                         help="Izinkan pemasangan dependensi aplikasi melalui jaringan")
     parser.add_argument("--alpaca-git-rev", metavar="REV", default=os.environ.get("ALPACA_GIT_REV"),
@@ -255,6 +263,8 @@ def main():
             selected -= expand(args.exclude or [])
             if not selected:
                 parser.error("Tidak ada modul tersisa setelah pengecualian.")
+        if args.runtime_only and not selected <= {"pinfetch", "sonora"}:
+            parser.error("--runtime-only hanya mendukung pinfetch dan sonora")
         plan(selected, args, home)
         if args.dry_run:
             return
@@ -273,7 +283,7 @@ def main():
             os.environ.pop(name, None)
     terminal = [name for name in TERMINAL if name in selected]
     if terminal:
-        restore_terminal(terminal)
+        restore_terminal(terminal, runtime_only=args.runtime_only)
         print("Modul terminal siap. Buka sesi baru untuk memuat perubahan.", flush=True)
     failed = []
     for app in APPS:
