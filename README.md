@@ -35,6 +35,11 @@ Click an image to see it at full size.
 | [![A bayside city in a Ghostty pane](desktop-efficiency-20261217/final-city.png)](desktop-efficiency-20261217/final-city.png) | [![Ladybird new tab with the Rosé Pine theme](apps/ladybird/preview.png)](apps/ladybird/preview.png) |
 | Run `kota demo` or [watch the 36-second animation](docs/kota.gif). | [Theme and window controls guide](apps/ladybird/) |
 
+| Ramtop · Memory Inspector | Ramtop · Anonymous memory |
+| --- | --- |
+| [![Physical RAM with the anonymous memory segment highlighted](docs/previews/ramtop-memory.png)](docs/previews/ramtop-memory.png) | [![Processes ranked by anonymous PSS with the readable PID count](docs/previews/ramtop-anonymous.png)](docs/previews/ramtop-anonymous.png) |
+| Pick a slice or its label in **RAM fisik**. [Ramtop guide](apps/ramtop/) | **Anonim** shows which processes account for the largest shares and how much remains unexplained. |
+
 ### Move to a new laptop
 
 Install **Git and Python 3.11 or newer** on Linux and run the setup as a regular user. The setup was tested on Ubuntu 26.04 x86-64. Some modules ship executables built for specific architectures and library versions. Check the [requirements for your chosen modules](REQUIREMENTS.md) before installing.
@@ -76,7 +81,7 @@ The `terminal` group covers modules 1–5, and `apps` covers modules 6–14. Sel
 | 8 | [nonton](apps/nonton/) | mpv video player in a pane, in ASCII mode, or in a separate window | `nonton ~/Videos` |
 | 9 | [web](apps/web/) | TextSurfer text browser and an option to use Firefox | `web --version` |
 | 10 | [wa](apps/wa/) | WhatsApp through Send-rs with an emoji picker | `wa --mock` |
-| 11 | [ramtop](apps/ramtop/) | Pixel-cat popup to view RAM usage and stop apps | `Ctrl+Alt+M` in GNOME or `ramtop` |
+| 11 | [ramtop](apps/ramtop/) | Interactive RAM chart, per-process breakdown, PSS history, and controls to stop apps | `Ctrl+Alt+M` in GNOME or `ramtop` |
 | 12 | [ladybird](apps/ladybird/) | Rosé Pine new tab, macOS-style controls, tab hibernation, and RAMtop integration | Close Ladybird, then run `ladybird-rose apply` and `ladybird-controls apply` |
 | 13 | [zapfast](apps/zapfast/) | Ghostty Rosé Pine Moon palette and Kucing dan Kota chat wallpaper | Quit ZapFast completely, run `./restore.py --only zapfast`, then reopen it |
 | 14 | [Alpaca Git and Feed](apps/alpaca-feed/) | GitHub workspace, LazyGit, RSS, and Atom from a separate private repository | `alpaca-git` or `alpaca-feed` |
@@ -189,6 +194,11 @@ Klik gambar untuk membuka versi penuh.
 | [![Kota tepi teluk di panel Ghostty](desktop-efficiency-20261217/final-city.png)](desktop-efficiency-20261217/final-city.png) | [![Tab baru Ladybird dengan tema Rosé Pine](apps/ladybird/preview.png)](apps/ladybird/preview.png) |
 | Jalankan `kota demo` atau [lihat animasi 36 detik](docs/kota.gif). | [Panduan tema dan kontrol jendela](apps/ladybird/) |
 
+| Ramtop · Memory Inspector | Ramtop · Memori anonim |
+| --- | --- |
+| [![Diagram RAM fisik dengan segmen Anonim disorot](docs/previews/ramtop-memory.png)](docs/previews/ramtop-memory.png) | [![Peringkat proses berdasarkan PSS anonim dan jumlah PID yang terbaca](docs/previews/ramtop-anonymous.png)](docs/previews/ramtop-anonymous.png) |
+| Klik segmen atau nama kategori di **RAM fisik**. [Panduan Ramtop](apps/ramtop/#bahasa-indonesia) | **Anonim** menampilkan proses dengan kontribusi terbesar dan berapa banyak RAM yang belum bisa ditelusuri. |
+
 ### Pindah laptop
 
 Siapkan **Git dan Python 3.11+** di Linux. Jalankan sebagai pengguna biasa. Setup ini diuji di Ubuntu 26.04 x86-64. Beberapa modul membawa program siap pakai untuk arsitektur dan versi pustaka tertentu. Cek [kebutuhan modul pilihanmu](REQUIREMENTS.md) sebelum memasang.
@@ -230,7 +240,7 @@ Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–14. Klik nama mod
 | 8 | [nonton](apps/nonton/) | Pemutar video mpv di panel, mode ASCII atau jendela terpisah | `nonton ~/Videos` |
 | 9 | [web](apps/web/) | Browser teks TextSurfer dan opsi Firefox | `web --version` |
 | 10 | [wa](apps/wa/) | WhatsApp lewat Send-rs dan pemilih emoji | `wa --mock` |
-| 11 | [ramtop](apps/ramtop/) | Popup kucing piksel untuk melihat RAM dan menghentikan aplikasi | `Ctrl+Alt+M` di GNOME atau `ramtop` |
+| 11 | [ramtop](apps/ramtop/#bahasa-indonesia) | Diagram RAM interaktif, rincian per proses, riwayat PSS, dan tombol untuk menghentikan aplikasi | `Ctrl+Alt+M` di GNOME atau `ramtop` |
 | 12 | [ladybird](apps/ladybird/) | Tab baru Rosé Pine, tombol ala macOS, hibernasi tab dan integrasi RAMtop | Tutup Ladybird lalu jalankan `ladybird-rose apply` dan `ladybird-controls apply` |
 | 13 | [zapfast](apps/zapfast/) | Palet Ghostty Rosé Pine Moon dan wallpaper chat Kucing dan Kota | Keluar penuh dari ZapFast, jalankan `./restore.py --only zapfast`, lalu buka lagi |
 | 14 | [Alpaca Git dan Feed](apps/alpaca-feed/#bahasa-indonesia) | Workspace GitHub, LazyGit, RSS dan Atom dari repo privat terpisah | `alpaca-git` atau `alpaca-feed` |

@@ -1,5 +1,8 @@
 mod art;
+mod dashboard;
 mod ffi;
+mod inspect;
+mod inspector;
 mod monitor;
 
 use art::{area, Art, FUR};
@@ -30,16 +33,17 @@ unsafe fn style() -> u32 {
     {
         css.push_str(&format!("@define-color ram_{name} #{color};\n"));
     }
+    let panel = if dark { 0x352638 } else { 0xfff7e9 };
+    css.push_str(&format!("@define-color ram_panel #{panel:06x};\n"));
+    for (i, color) in art::PART_COLORS.iter().enumerate() {
+        css.push_str(&format!("@define-color ram_part{i} #{color:06x};\n"));
+    }
     css.push_str(include_str!("style.css"));
     let provider = gtk_css_provider_new();
     gtk_css_provider_load_from_string(provider, CString::new(css).unwrap().as_ptr());
     gtk_style_context_add_provider_for_display(gdk_display_get_default(), provider, 801);
     g_object_unref(provider);
-    if dark {
-        0x352638
-    } else {
-        0xfff7e9
-    }
+    panel
 }
 
 unsafe fn label(value: &CStr, class: &CStr, left: bool) -> Ptr {
@@ -74,6 +78,7 @@ unsafe fn cross_button(dismiss: bool) -> Ptr {
 
 struct Row {
     container: Ptr,
+    detail: Ptr,
     name: Ptr,
     usage: Ptr,
     button: Ptr,
@@ -89,17 +94,22 @@ impl Row {
         gtk_widget_set_hexpand(name, 1);
         gtk_label_set_max_width_chars(name, 20);
         gtk_label_set_ellipsize(name, 3);
+        let detail = gtk_button_new();
+        gtk_widget_set_hexpand(detail, 1);
+        gtk_widget_add_css_class(detail, c"detail-link".as_ptr());
+        gtk_button_set_child(detail, name);
         let usage = label(c"", c"amount", false);
         gtk_label_set_xalign(usage, 1.);
         let button = cross_button(false);
         gtk_widget_set_valign(button, CENTER);
         let spacer = gtk_box_new(0, 0);
         gtk_widget_set_size_request(spacer, 28, -1);
-        for child in [name, usage, button, spacer] {
+        for child in [detail, usage, button, spacer] {
             gtk_box_append(container, child);
         }
         Self {
             container,
+            detail,
             name,
             usage,
             button,
@@ -111,6 +121,10 @@ impl Row {
         let Some(app) = new else { return };
         if old.is_none_or(|a| a.name != app.name) {
             text(self.name, &app.name);
+            describe(
+                self.detail,
+                &CString::new(format!("Periksa {}", app.name)).unwrap(),
+            );
             describe(
                 self.button,
                 &CString::new(format!("Hentikan {}", app.name)).unwrap(),
@@ -150,6 +164,7 @@ struct Window {
     selected: Option<usize>,
     pending: Option<Pending>,
     timer: u32,
+    inspector: Option<Box<inspector::Inspector>>,
 }
 
 // Window and signal data live through g_application_run, on GTK's main thread.
@@ -256,6 +271,11 @@ impl Window {
         gtk_label_set_wrap(notice, 1);
         gtk_widget_set_margin_top(notice, 6);
         gtk_box_append(listing, notice);
+        let inspect = gtk_button_new_with_label(c"Memory Inspector".as_ptr());
+        gtk_widget_add_css_class(inspect, c"inspect-link".as_ptr());
+        gtk_widget_set_halign(inspect, START);
+        gtk_widget_set_margin_top(inspect, 8);
+        gtk_box_append(listing, inspect);
 
         let mut state = Box::new(Self {
             window,
@@ -276,14 +296,17 @@ impl Window {
             selected: None,
             pending: None,
             timer: 0,
+            inspector: None,
         });
         let data = std::ptr::from_mut(&mut *state).cast();
         connect(keyboard, c"key-pressed", key as *const (), data);
         connect(close, c"clicked", dismiss as *const (), window);
         connect(cancel, c"clicked", cancel_stop as *const (), data);
         connect(confirm, c"clicked", stop as *const (), data);
+        connect(inspect, c"clicked", inspect_system as *const (), data);
         for row in &state.rows {
             connect(row.button, c"clicked", ask as *const (), data);
+            connect(row.detail, c"clicked", inspect_app as *const (), data);
         }
         state.refresh("");
         state
@@ -307,6 +330,29 @@ impl Window {
         self.apps = apps;
         gtk_widget_set_visible(self.notice, (!notice.is_empty()) as i32);
         text(self.notice, notice);
+    }
+
+    unsafe fn inspect(&mut self, view: inspector::View) {
+        let window = self.window;
+        self.inspector
+            .get_or_insert_with(|| inspector::Inspector::new(window))
+            .show(view);
+    }
+}
+
+unsafe extern "C" fn inspect_system(_: Ptr, data: Ptr) {
+    (&mut *data.cast::<Window>()).inspect(inspector::View::System);
+}
+
+unsafe extern "C" fn inspect_app(button: Ptr, data: Ptr) {
+    let state = &mut *data.cast::<Window>();
+    if let Some(index) = state.rows.iter().position(|row| row.detail == button) {
+        if let Some(app) = state.apps.get(index) {
+            state.inspect(inspector::View::App(
+                app.name.clone(),
+                app.processes.clone(),
+            ));
+        }
     }
 }
 
@@ -396,6 +442,7 @@ unsafe extern "C" fn after_stop(data: Ptr) -> i32 {
 
 impl Drop for Window {
     fn drop(&mut self) {
+        drop(self.inspector.take());
         if self.timer != 0 {
             unsafe {
                 g_source_remove(self.timer);

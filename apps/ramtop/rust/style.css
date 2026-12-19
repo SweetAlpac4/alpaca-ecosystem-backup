@@ -28,3 +28,112 @@ window.ramtop, window.ramtop:backdrop {
 .ramtop button.danger { background: #ff9e91; }
 .ramtop button.danger label, .ramtop button.choice:hover label { color: #462936; }
 .ramtop button.danger:hover { background: #ffc096; }
+.ramtop button.detail-link, .ramtop button.inspect-link {
+    background: transparent;
+}
+.ramtop button.detail-link:hover label, .ramtop button.inspect-link label {
+    color: @ram_accent;
+}
+.ramtop button.inspect-link:hover {
+    background: @ram_key;
+}
+.ramtop button.inspect-link { padding: 0 6px; }
+window.ramtop.inspector, window.ramtop.inspector:backdrop {
+    background: @ram_panel;
+    color: @ram_ink;
+    border: 1px solid @ram_line;
+    border-radius: 14px;
+    box-shadow: 0 8px 24px alpha(#291425, 0.18);
+}
+.ramtop.inspector .titlebar {
+    background: transparent; border: none; box-shadow: none; padding: 0;
+}
+.ramtop.inspector .inspect-header { padding: 15px 24px 10px; }
+.ramtop.inspector label.inspect-title { font-size: 20px; font-weight: 800; }
+.ramtop.inspector button.tool {
+    min-width: 34px; min-height: 34px; border-radius: 8px;
+    background: alpha(@ram_line, .55); color: @ram_ink;
+}
+.ramtop.inspector button.tool:hover { background: @ram_key; color: @ram_accent; }
+.ramtop.inspector button.tool:active { background: @ram_line; }
+.ramtop.inspector button.tool:disabled { opacity: .5; }
+.ramtop.inspector .memory-hero {
+    background: mix(@ram_panel, @ram_key, 0.58);
+    border: 1px solid @ram_line; border-radius: 12px; padding: 15px 20px;
+}
+.ramtop.inspector label.hero-percent {
+    color: @ram_accent; font-size: 19px; font-weight: 800;
+}
+.ramtop.inspector label.hero-value { font-size: 34px; font-weight: 800; }
+.ramtop.inspector label.hero-total {
+    font-size: 18px; font-weight: 500; color: @ram_secondary; padding-bottom: 4px;
+}
+.ramtop.inspector label.hero-foot { color: @ram_secondary; font-size: 14px; font-weight: 500; }
+.ramtop.inspector .inspect-tabs { border-bottom: 1px solid @ram_line; }
+.ramtop.inspector .inspect-tabs button {
+    background: transparent; border-radius: 0; border-bottom: 3px solid transparent;
+    min-height: 36px; margin: 0; padding: 0 10px; outline-offset: -3px;
+}
+.ramtop.inspector .inspect-tabs button label {
+    color: @ram_secondary; font-size: 15px; font-weight: 600;
+}
+.ramtop.inspector .inspect-tabs button:hover { background: alpha(@ram_key, .45); }
+.ramtop.inspector .inspect-tabs button:checked { border-bottom-color: @ram_accent; }
+.ramtop.inspector .inspect-tabs button:checked label { color: @ram_accent; font-weight: 800; }
+.ramtop.inspector label.muted, .ramtop.inspector label.share {
+    color: @ram_secondary; font-size: 14px;
+}
+.ramtop.inspector label.muted { padding: 3px 0; }
+.ramtop.inspector label.number, .ramtop.inspector label.share {
+    font-family: "Ubuntu Sans Mono", monospace; font-size: 14px;
+}
+.ramtop.inspector label.number { font-weight: 600; }
+.ramtop.inspector label.ring-value { font-size: 21px; font-weight: 800; }
+.ramtop.inspector .swatch { border-radius: 3px; }
+.ramtop.inspector .part0 { background: @ram_part0; }
+.ramtop.inspector .part1 { background: @ram_part1; }
+.ramtop.inspector .part2 { background: @ram_part2; }
+.ramtop.inspector .part3 { background: @ram_part3; }
+.ramtop.inspector .part4 { background: @ram_part4; }
+.ramtop.inspector .part5 { background: @ram_part5; }
+.ramtop.inspector .part6 { background: @ram_part6; }
+.ramtop.inspector .inspect-extra { border-top: 1px solid @ram_line; }
+.ramtop.inspector .inspect-extra title { padding: 10px 0 6px; color: @ram_accent; }
+.ramtop.inspector .inspect-extra title label { margin-left: 8px; font-size: 15px; font-weight: 600; }
+.ramtop.inspector .inspect-extra title:hover label { color: @ram_accent; }
+.ramtop.inspector .comparison trough, .ramtop.inspector .comparison progress {
+    margin: 0; min-width: 0; min-height: 9px; border: none; border-radius: 3px; box-shadow: none;
+}
+.ramtop.inspector .comparison trough { background: alpha(@ram_line, .6); }
+.ramtop.inspector .comparison progress { background: mix(@ram_secondary, @ram_part0, 0.44); }
+.ramtop.inspector .comparison.anon progress { background: @ram_part0; }
+.ramtop.inspector .comparison.file progress { background: @ram_part1; }
+.ramtop.inspector .comparison.shared progress { background: @ram_part2; }
+.ramtop.inspector .comparison.kernel progress { background: @ram_part3; }
+.ramtop.inspector .comparison.buffers progress { background: @ram_part4; }
+.ramtop.inspector .comparison.residual progress { background: @ram_part5; }
+.ramtop.inspector .comparison.free progress { background: @ram_part6; }
+.ramtop.inspector button.part-link {
+    background: transparent; padding: 0 4px; border-radius: 6px; outline-offset: -2px;
+}
+.ramtop.inspector button.part-link:hover, .ramtop.inspector button.part-link.part-hover {
+    background: alpha(@ram_key, .7);
+}
+.ramtop.inspector label.chevron { font-size: 18px; color: @ram_secondary; }
+.ramtop.inspector button.back, .ramtop.inspector button.pager {
+    padding: 3px 12px; border-radius: 8px; font-weight: 600; outline-offset: -2px;
+}
+.ramtop.inspector button.back:hover, .ramtop.inspector button.pager:hover {
+    background: @ram_line;
+}
+.ramtop.inspector button.pager:disabled { opacity: .5; }
+.ramtop.inspector .history-panel {
+    background: mix(@ram_panel, @ram_key, 0.42);
+    border-radius: 12px; padding: 10px 16px; border: 1px solid @ram_line;
+}
+.ramtop.inspector dropdown > button { padding: 4px 12px; }
+.ramtop.inspector dropdown > button:hover { background: @ram_line; }
+.ramtop.inspector dropdown popover contents { background: @ram_panel; color: @ram_ink; }
+.ramtop.inspector dropdown listview { color: @ram_ink; background: @ram_panel; }
+.ramtop.inspector dropdown listview row:selected { background: @ram_key; }
+.ramtop.inspector .report { font-size: 14px; padding-top: 6px; }

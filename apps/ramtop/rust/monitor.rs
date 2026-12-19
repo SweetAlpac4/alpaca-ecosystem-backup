@@ -14,8 +14,8 @@ unsafe extern "C" {
 
 #[derive(Clone, Copy)]
 pub struct Process {
-    pid: i32,
-    started: u64,
+    pub(crate) pid: i32,
+    pub(crate) started: u64,
     pub can_stop: bool,
 }
 
@@ -25,7 +25,7 @@ pub struct App {
     pub processes: Vec<Process>,
 }
 
-fn field(input: &str, key: &str) -> Option<u64> {
+pub(crate) fn field(input: &str, key: &str) -> Option<u64> {
     input
         .lines()
         .find_map(|line| line.strip_prefix(key))?
@@ -35,14 +35,58 @@ fn field(input: &str, key: &str) -> Option<u64> {
         .ok()
 }
 
-fn identity(dir: &Path) -> Option<(u64, u8, i32)> {
+pub(crate) struct Stat {
+    pub start: u64,
+    pub state: u8,
+    pub parent: i32,
+    pub kernel_thread: bool,
+    pub ticks: u64,
+    pub threads: u64,
+    pub name: String,
+}
+
+pub(crate) fn proc_stat(dir: &Path) -> Option<Stat> {
+    parse_stat(&fs::read(dir.join("stat")).ok()?)
+}
+
+fn parse_stat(data: &[u8]) -> Option<Stat> {
     // comm can contain spaces, parentheses and non-UTF8 bytes.
+    let end = data.iter().rposition(|&c| c == b')')?;
+    let rest = &data[end + 1..];
+    let mut fields = std::str::from_utf8(rest).ok()?.split_whitespace();
+    let state = fields.next()?.as_bytes()[0];
+    let parent = fields.next()?.parse().ok()?;
+    // Field 9 is flags. Field 10 (minflt) can have the same bit set.
+    let flags: u64 = fields.nth(4)?.parse().ok()?;
+    let user: u64 = fields.nth(4)?.parse().ok()?;
+    let sys: u64 = fields.next()?.parse().ok()?;
+    let threads = fields.nth(4)?.parse().ok()?; // field 20, num_threads
+    let start = fields.nth(1)?.parse().ok()?;
+    let name = data
+        .iter()
+        .position(|&c| c == b'(')
+        .filter(|&open| open < end)
+        .map(|open| String::from_utf8_lossy(&data[open + 1..end]).into_owned())
+        .unwrap_or_default();
+    Some(Stat {
+        start,
+        state,
+        parent,
+        kernel_thread: flags & 0x0020_0000 != 0,
+        ticks: user + sys,
+        threads,
+        name,
+    })
+}
+
+pub(crate) fn identity(dir: &Path) -> Option<(u64, u8, i32)> {
+    // The compact popup needs only identity, not the full set of counters.
     let data = fs::read(dir.join("stat")).ok()?;
     let rest = data.rsplitn(2, |&c| c == b')').next()?;
     let mut fields = std::str::from_utf8(rest).ok()?.split_whitespace();
-    let status = fields.next()?.as_bytes()[0];
+    let state = fields.next()?.as_bytes()[0];
     let parent = fields.next()?.parse().ok()?;
-    Some((fields.nth(17)?.parse().ok()?, status, parent))
+    Some((fields.nth(17)?.parse().ok()?, state, parent))
 }
 
 const LADYBIRD: &str = "/opt/ladybird/bin/ladybird";
@@ -273,6 +317,22 @@ pub fn stop(processes: &mut Vec<Process>) -> bool {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn kernel_thread_flag_is_independent_of_minor_fault_count() {
+        for (flags, faults, kernel) in [(0, 2097152, false), (2097152, 0, true)] {
+            let line = format!(
+                "99 (name) with space) S 42 1 2 3 4 {flags} {faults} 0 0 0 51 8 0 0 20 0 3 0 1234"
+            );
+            let stat = parse_stat(line.as_bytes()).unwrap();
+            assert_eq!(stat.kernel_thread, kernel);
+            assert_eq!(stat.name, "name) with space");
+            assert_eq!(
+                (stat.parent, stat.ticks, stat.threads, stat.start),
+                (42, 59, 3, 1234)
+            );
+        }
+    }
 
     #[test]
     fn profile_must_be_an_argument_not_a_url() {

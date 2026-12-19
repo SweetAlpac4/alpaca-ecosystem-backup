@@ -335,6 +335,166 @@ unsafe fn kitten(cr: Ptr, w: i32, h: i32, coat: u32) {
     );
 }
 
+// The sleeping tabby sits on the memory module in the system inspector.
+unsafe fn sleeping_cat(cr: Ptr, width: i32, height: i32) {
+    let scale = (width / 56).min(height / 31).max(1);
+    cairo_translate(
+        cr,
+        ((width - 56 * scale) / 2) as f64,
+        ((height - 31 * scale) / 2) as f64,
+    );
+    cairo_scale(cr, scale as f64, scale as f64);
+    sprite(
+        cr,
+        0.,
+        0.,
+        &[
+            "...........................o........hh.hh...............",
+            "...........................o.......hwhhhhh..............",
+            ".........................ooWoo.....hhhhhhh..............",
+            "...........................o...o....hhhhh...............",
+            ".......##...............##.o.........hhh................",
+            "..o....#f##...........##f#............h.................",
+            "..o....#fff###########fff#..............................",
+            "ooWoo..#fppff#fsfsf#ffppf##############.................",
+            "..o....#fpppfffsfsfffpppf#fffssffssffff###........o.....",
+            "..o...#fffpffffsfsffffpfff#fssffffssffffff##......o.....",
+            "......#ffffffffsfsffffffff#ssffffffssfffffff#...ooWoo...",
+            ".....#fffffffffffffffffffff#sffffffssffffffff#....o.....",
+            ".....#fffffffffffffffffffff#ffffffffsfffffffff#...o.....",
+            ".....#ff#fff#fffffff#fff#ff#ffffffffffffffffff#.........",
+            ".....#fff###fffwwwfff###fff#fffffffffffffffffff#........",
+            ".....#fpppfffwww#wwwfffpppf#fffffffffffffsssssff#.......",
+            ".....#ffppffwwww#wwwwffppff#fffffffffffssssssfff#.....o.",
+            "......#ffffwww##w##wwwffff#fffffffffffsss#########......",
+            ".......#f#####wwwwwww#####fffffffffffff##fffffffff##....",
+            "........#wwwww#wwwww#wwwww#fffffffffff#fffssfffssfff#...",
+            "....#####wwwww#lllll#wwwww#ssssssssss#fffssfffssffff#...",
+            "...#llll#swfwf#lllll#swfwf############fffssfffssffff#...",
+            "...#ggggg#####ggggggg#####gggggggggggg##fff###fffff##...",
+            "...#g#dddddd#g#dddddd#g#dddddd#g#dddddd####dddd####g#...",
+            "...#g#vvvvvv#g#vvvvvv#g#vvvvvv#g#vvvvvv#g#vvvvvv#ggg#...",
+            "...#g#vvvvvv#g#vvvvvv#g#vvvvvv#g#vvvvvv#g#vvvvvv#ggg#...",
+            "...#g#vvvvvv#g#vvvvvv#g#vvvvvv#g#vvvvvv#g#vvvvvv#ggg#...",
+            "...#g########g########g########g########g########ggg#...",
+            "...#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#...",
+            "...#y#y#y#y#y#y#y#y#y#y#y###y#y#y#y#y#y#y#y#y#y#y#y##...",
+            "....################################################....",
+        ],
+        &[
+            (b'#', INK),
+            (b'f', FUR),
+            (b's', STRIPE),
+            (b'p', PINK),
+            (b'w', CREAM),
+            (b'W', WHITE),
+            (b'h', 0xea6572),
+            (b'o', 0xf5a33b),
+            (b'g', 0x77c1ad),
+            (b'l', 0xb3ead0),
+            (b'a', 0x4c968d),
+            (b'd', 0x867790),
+            (b'v', 0x57465e),
+            (b'y', 0xffc967),
+        ],
+    );
+}
+
+pub const PART_COLORS: [u32; 7] = [
+    0xf27865, 0x4eafa0, 0xab8cda, 0xedaa49, 0x6a9cd2, 0xbd8988, 0xd9c6b5,
+];
+
+const RADIUS: f64 = 0.41;
+const STROKE: f64 = 0.145;
+
+// Clockwise from twelve o'clock. Painting and hit testing share the same gaps.
+fn slices(fractions: [f64; 7]) -> impl Iterator<Item = (usize, f64, f64)> {
+    let mut angle = 0.;
+    fractions
+        .into_iter()
+        .enumerate()
+        .filter_map(move |(i, share)| {
+            if share <= 0. {
+                return None;
+            }
+            let arc = share * std::f64::consts::TAU;
+            let gap = if share < 1. {
+                (arc * 0.12).min(0.017)
+            } else {
+                0.
+            };
+            let start = angle;
+            angle += arc;
+            Some((i, start + gap, angle - gap))
+        })
+}
+
+pub fn ring_part(fractions: [f64; 7], w: i32, h: i32, x: f64, y: f64) -> Option<usize> {
+    let dx = x - w as f64 * 0.5;
+    let dy = y - h as f64 * 0.5;
+    let size = w.min(h) as f64;
+    if size <= 0. || (dx.hypot(dy) / size - RADIUS).abs() > STROKE * 0.5 {
+        return None;
+    }
+    let angle = dx.atan2(-dy).rem_euclid(std::f64::consts::TAU);
+    slices(fractions)
+        .find(|&(_, from, to)| (from..to).contains(&angle))
+        .map(|(i, ..)| i)
+}
+
+unsafe fn ring(cr: Ptr, w: i32, h: i32, fractions: [f64; 7], hover: Option<usize>) {
+    use std::f64::consts::FRAC_PI_2;
+
+    let size = w.min(h) as f64;
+    for (i, start, end) in slices(fractions) {
+        let color = PART_COLORS[i];
+        cairo_set_line_width(
+            cr,
+            size * if hover == Some(i) {
+                STROKE + 0.026
+            } else {
+                STROKE
+            },
+        );
+        cairo_set_source_rgb(
+            cr,
+            (color >> 16) as f64 / 255.,
+            ((color >> 8) & 255) as f64 / 255.,
+            (color & 255) as f64 / 255.,
+        );
+        cairo_arc(
+            cr,
+            w as f64 * 0.5,
+            h as f64 * 0.5,
+            size * RADIUS,
+            start - FRAC_PI_2,
+            end - FRAC_PI_2,
+        );
+        cairo_stroke(cr);
+    }
+}
+
+#[cfg(test)]
+mod ring_tests {
+    use super::*;
+
+    #[test]
+    fn ring_hits_only_colored_arcs_including_thin_slices() {
+        let parts = [0.25, 0., 0.0001, 0.25, 0.1, 0.2, 0.1999];
+        let hit = |x, y| ring_part(parts, 300, 200, x, y);
+        for (i, from, to) in slices(parts) {
+            let mid = (from + to) / 2.;
+            assert_eq!(hit(150. + 82. * mid.sin(), 100. - 82. * mid.cos()), Some(i));
+        }
+        assert_eq!(hit(150., 100.), None); // center
+        assert_eq!(hit(150., 18.), None); // separator
+        assert_eq!(hit(252., 100.), None); // outside
+        assert_eq!(hit(208., 42.), Some(0));
+        assert_eq!(hit(92., 42.), Some(6));
+        assert_eq!(ring_part([0.; 7], 300, 200, 208., 42.), None);
+    }
+}
+
 unsafe fn bow(cr: Ptr, w: i32, h: i32) {
     cairo_translate(cr, ((w - 54) / 2) as f64, ((h - 30) / 2) as f64);
     cairo_scale(cr, 2., 2.);
@@ -415,10 +575,43 @@ unsafe fn cross(widget: Ptr, cr: Ptr, w: i32, h: i32) {
     cairo_fill(cr);
 }
 
-#[derive(Clone, Copy)]
+unsafe fn trend(cr: Ptr, width: i32, height: i32, values: &[(f64, f64)], color: u32) {
+    let r = (color >> 16) as f64 / 255.;
+    let g = ((color >> 8) & 255) as f64 / 255.;
+    let b = (color & 255) as f64 / 255.;
+    let mut points = values.iter().map(|&(time, value)| {
+        (
+            4. + time * (width - 8) as f64,
+            5. + (1. - value) * (height - 10) as f64,
+        )
+    });
+    let Some((first, y)) = points.next() else {
+        return;
+    };
+    cairo_move_to(cr, first, y);
+    let mut last = (first, y);
+    for (x, y) in points {
+        cairo_line_to(cr, x, y);
+        last = (x, y);
+    }
+    cairo_set_source_rgb(cr, r, g, b);
+    cairo_set_line_width(cr, 2.5);
+    cairo_stroke_preserve(cr);
+    cairo_line_to(cr, last.0, height as f64);
+    cairo_line_to(cr, first, height as f64);
+    cairo_set_source_rgba(cr, r, g, b, 0.14);
+    cairo_fill(cr);
+    cairo_arc(cr, last.0, last.1, 3., 0., std::f64::consts::TAU);
+    cairo_set_source_rgb(cr, r, g, b);
+    cairo_fill(cr);
+}
+
 pub enum Art {
     Frame(u32),
     Kitten(u32),
+    SleepingCat,
+    Ring([f64; 7], Option<usize>),
+    Trend(Vec<(f64, f64)>, u32),
     Dismiss,
     Cross,
     Meter(f64),
@@ -446,6 +639,12 @@ unsafe extern "C" fn release(data: Ptr) {
 
 unsafe extern "C" fn draw(widget: Ptr, cr: Ptr, w: i32, h: i32, data: Ptr) {
     let cache = &mut *data.cast::<Cache>();
+    if let Art::Ring(fractions, hover) = cache.art {
+        return ring(cr, w, h, fractions, hover);
+    }
+    if let Art::Trend(ref points, color) = cache.art {
+        return trend(cr, w, h, points, color);
+    }
     cairo_set_antialias(cr, 1);
     match cache.art {
         Art::Meter(value) => return meter(cr, w, h, value),
@@ -463,6 +662,7 @@ unsafe extern "C" fn draw(widget: Ptr, cr: Ptr, w: i32, h: i32, data: Ptr) {
         match cache.art {
             Art::Frame(panel) => frame(layer, w as f64, h as f64, panel),
             Art::Kitten(coat) => kitten(layer, w, h, coat),
+            Art::SleepingCat => sleeping_cat(layer, w, h),
             Art::Dismiss => bow(layer, w, h),
             _ => unreachable!(),
         }

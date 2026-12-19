@@ -1,11 +1,17 @@
 #!/usr/bin/python3
 
-from collections import defaultdict
+from __future__ import annotations
+
+from collections import defaultdict, deque
 from dataclasses import dataclass
+from functools import partial
+import math
 import os
 from pathlib import Path
 import signal
 import sys
+from threading import Thread
+from time import monotonic
 
 import cairo
 import gi
@@ -384,6 +390,96 @@ def cross_button(action, style):
     return button
 
 
+COLORS = ("#f27865", "#4eafa0", "#ab8cda", "#edaa49", "#6a9cd2", "#bd8988", "#d9c6b5")
+PARTS = (
+    ("Anonim", "Halaman tanpa berkas, seperti heap dan stack aplikasi."),
+    ("Cache file ≈", "Data berkas dalam RAM setelah dikurangi Shmem."),
+    ("Memori bersama", "Shmem mencakup tmpfs, memfd dan memori bersama lain."),
+    ("Kernel", "Subtotal komponen yang terukur. Buka Rincian kernel untuk melihat komponennya."),
+    ("Buffers", "RAM untuk menampung blok data perangkat penyimpanan."),
+    ("Belum terhitung ≈", "Sisa RAM terisi setelah dikurangi kategori yang terukur."),
+    ("Bebas", "RAM yang sedang kosong. RAM tersedia juga mencakup memori yang bisa dilepas."),
+)
+RING_RADIUS = .41
+RING_THICKNESS = .145
+
+
+def ring_arcs(parts, total):
+    # Angles start at twelve o'clock and increase clockwise.
+    if not total or None in parts:
+        return
+    angle = 0
+    for index, value in enumerate(parts):
+        if not value:
+            continue
+        arc = value / total * math.tau
+        gap = min(arc * .12, .017) if value < total else 0
+        yield index, angle + gap, angle + arc - gap
+        angle += arc
+
+
+def ring_part(width, height, x, y, parts, total):
+    size = min(width, height)
+    dx, dy = x - width / 2, y - height / 2
+    if not size or abs(math.hypot(dx, dy) / size - RING_RADIUS) > RING_THICKNESS / 2:
+        return None
+    angle = math.atan2(dx, -dy) % math.tau
+    return next((i for i, start, end in ring_arcs(parts, total) if start <= angle < end), None)
+
+
+def draw_ring(_widget, context, width, height, parts, total, hover=None):
+    size = min(width, height)
+    for index, start, end in ring_arcs(parts, total):
+        paint(context, COLORS[index])
+        context.set_line_width(size * (RING_THICKNESS + .026 if hover == index else RING_THICKNESS))
+        context.arc(width / 2, height / 2, size * RING_RADIUS, start - math.pi / 2, end - math.pi / 2)
+        context.stroke()
+
+
+def draw_sleeping_cat(_widget, context, width, height):
+    scale = max(1, min(width // 56, height // 31))
+    context.set_antialias(cairo.ANTIALIAS_NONE)
+    context.translate((width - 56 * scale) // 2, (height - 31 * scale) // 2)
+    context.scale(scale, scale)
+    sprite(context, 0, 0, [
+        "...........................o........hh.hh...............",
+        "...........................o.......hwhhhhh..............",
+        ".........................ooWoo.....hhhhhhh..............",
+        "...........................o...o....hhhhh...............",
+        ".......##...............##.o.........hhh................",
+        "..o....#f##...........##f#............h.................",
+        "..o....#fff###########fff#..............................",
+        "ooWoo..#fppff#fsfsf#ffppf##############.................",
+        "..o....#fpppfffsfsfffpppf#fffssffssffff###........o.....",
+        "..o...#fffpffffsfsffffpfff#fssffffssffffff##......o.....",
+        "......#ffffffffsfsffffffff#ssffffffssfffffff#...ooWoo...",
+        ".....#fffffffffffffffffffff#sffffffssffffffff#....o.....",
+        ".....#fffffffffffffffffffff#ffffffffsfffffffff#...o.....",
+        ".....#ff#fff#fffffff#fff#ff#ffffffffffffffffff#.........",
+        ".....#fff###fffwwwfff###fff#fffffffffffffffffff#........",
+        ".....#fpppfffwww#wwwfffpppf#fffffffffffffsssssff#.......",
+        ".....#ffppffwwww#wwwwffppff#fffffffffffssssssfff#.....o.",
+        "......#ffffwww##w##wwwffff#fffffffffffsss#########......",
+        ".......#f#####wwwwwww#####fffffffffffff##fffffffff##....",
+        "........#wwwww#wwwww#wwwww#fffffffffff#fffssfffssfff#...",
+        "....#####wwwww#lllll#wwwww#ssssssssss#fffssfffssffff#...",
+        "...#llll#swfwf#lllll#swfwf############fffssfffssffff#...",
+        "...#ggggg#####ggggggg#####gggggggggggg##fff###fffff##...",
+        "...#g#dddddd#g#dddddd#g#dddddd#g#dddddd####dddd####g#...",
+        "...#g#vvvvvv#g#vvvvvv#g#vvvvvv#g#vvvvvv#g#vvvvvv#ggg#...",
+        "...#g#vvvvvv#g#vvvvvv#g#vvvvvv#g#vvvvvv#g#vvvvvv#ggg#...",
+        "...#g#vvvvvv#g#vvvvvv#g#vvvvvv#g#vvvvvv#g#vvvvvv#ggg#...",
+        "...#g########g########g########g########g########ggg#...",
+        "...#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#...",
+        "...#y#y#y#y#y#y#y#y#y#y#y###y#y#y#y#y#y#y#y#y#y#y#y##...",
+        "....################################################....",
+    ], {
+        "#": INK, "f": FUR, "s": STRIPE, "p": PINK, "w": CREAM, "W": WHITE,
+        "h": "#ea6572", "o": "#f5a33b", "g": "#77c1ad", "l": "#b3ead0",
+        "a": "#4c968d", "d": "#867790", "v": "#57465e", "y": "#ffc967",
+    })
+
+
 def apply_style():
     dark = Gio.Settings.new("org.gnome.desktop.interface").get_string("color-scheme") == "prefer-dark"
     panel = "#352638" if dark else "#fff7e9"
@@ -394,7 +490,9 @@ def apply_style():
         "line": "#584052" if dark else "#efd6c5",
         "stop": "#ffb2ac" if dark else "#943b47",
         "key": "#533746" if dark else "#ffe0cd",
+        "panel": panel,
     }
+    colors.update({f"part{i}": color for i, color in enumerate(COLORS)})
     palette = "\n".join(f"@define-color ram_{key} {value};" for key, value in colors.items())
     provider = Gtk.CssProvider()
     provider.load_from_string(palette + """
@@ -428,12 +526,1335 @@ def apply_style():
         .ramtop button.danger { background: #ff9e91; }
         .ramtop button.danger label, .ramtop button.choice:hover label { color: #462936; }
         .ramtop button.danger:hover { background: #ffc096; }
+        .ramtop button.detail-link, .ramtop button.inspect-link { background: transparent; }
+        .ramtop button.detail-link:hover label, .ramtop button.inspect-link label { color: @ram_accent; }
+        .ramtop button.inspect-link:hover { background: @ram_key; }
+        .ramtop button.inspect-link { padding: 0 6px; }
+        window.ramtop.inspector, window.ramtop.inspector:backdrop {
+            background: @ram_panel;
+            color: @ram_ink;
+            border: 1px solid @ram_line;
+            border-radius: 14px;
+            box-shadow: 0 8px 24px alpha(#291425, 0.18);
+        }
+        .ramtop.inspector .titlebar {
+            background: transparent; border: none; box-shadow: none; padding: 0;
+        }
+        .ramtop.inspector .inspect-header { padding: 15px 24px 10px; }
+        .ramtop.inspector label.inspect-title { font-size: 20px; font-weight: 800; }
+        .ramtop.inspector button.tool {
+            min-width: 34px; min-height: 34px; border-radius: 8px;
+            background: alpha(@ram_line, .55); color: @ram_ink;
+        }
+        .ramtop.inspector button.tool:hover { background: @ram_key; color: @ram_accent; }
+        .ramtop.inspector button.tool:active { background: @ram_line; }
+        .ramtop.inspector button.tool:disabled { opacity: .5; }
+        .ramtop.inspector .memory-hero {
+            background: mix(@ram_panel, @ram_key, 0.58);
+            border: 1px solid @ram_line; border-radius: 12px; padding: 15px 20px;
+        }
+        .ramtop.inspector label.hero-percent {
+            color: @ram_accent; font-size: 19px; font-weight: 800;
+        }
+        .ramtop.inspector label.hero-value { font-size: 34px; font-weight: 800; }
+        .ramtop.inspector label.hero-total {
+            font-size: 18px; font-weight: 500; color: @ram_secondary; padding-bottom: 4px;
+        }
+        .ramtop.inspector label.hero-foot { color: @ram_secondary; font-size: 14px; font-weight: 500; }
+        .ramtop.inspector .inspect-tabs { border-bottom: 1px solid @ram_line; }
+        .ramtop.inspector .inspect-tabs button {
+            background: transparent; border-radius: 0; border-bottom: 3px solid transparent;
+            min-height: 36px; margin: 0; padding: 0 10px; outline-offset: -3px;
+        }
+        .ramtop.inspector .inspect-tabs button label {
+            color: @ram_secondary; font-size: 15px; font-weight: 600;
+        }
+        .ramtop.inspector .inspect-tabs button:hover { background: alpha(@ram_key, .45); }
+        .ramtop.inspector .inspect-tabs button:checked { border-bottom-color: @ram_accent; }
+        .ramtop.inspector .inspect-tabs button:checked label { color: @ram_accent; font-weight: 800; }
+        .ramtop.inspector label.muted, .ramtop.inspector label.share {
+            color: @ram_secondary; font-size: 14px;
+        }
+        .ramtop.inspector label.muted { padding: 3px 0; }
+        .ramtop.inspector label.number, .ramtop.inspector label.share {
+            font-family: "Ubuntu Sans Mono", monospace; font-size: 14px;
+        }
+        .ramtop.inspector label.number { font-weight: 600; }
+        .ramtop.inspector label.ring-value { font-size: 21px; font-weight: 800; }
+        .ramtop.inspector .swatch { border-radius: 3px; }
+        .ramtop.inspector .part0 { background: @ram_part0; }
+        .ramtop.inspector .part1 { background: @ram_part1; }
+        .ramtop.inspector .part2 { background: @ram_part2; }
+        .ramtop.inspector .part3 { background: @ram_part3; }
+        .ramtop.inspector .part4 { background: @ram_part4; }
+        .ramtop.inspector .part5 { background: @ram_part5; }
+        .ramtop.inspector .part6 { background: @ram_part6; }
+        .ramtop.inspector .inspect-extra { border-top: 1px solid @ram_line; }
+        .ramtop.inspector .inspect-extra title { padding: 10px 0 6px; color: @ram_accent; }
+        .ramtop.inspector .inspect-extra title label { margin-left: 8px; font-size: 15px; font-weight: 600; }
+        .ramtop.inspector .inspect-extra title:hover label { color: @ram_accent; }
+        .ramtop.inspector .comparison trough, .ramtop.inspector .comparison progress {
+            margin: 0; min-width: 0; min-height: 9px; border: none; border-radius: 3px; box-shadow: none;
+        }
+        .ramtop.inspector .comparison trough { background: alpha(@ram_line, .6); }
+        .ramtop.inspector .comparison progress { background: mix(@ram_secondary, @ram_part0, 0.44); }
+        .ramtop.inspector .comparison.anon progress { background: @ram_part0; }
+        .ramtop.inspector .comparison.file progress { background: @ram_part1; }
+        .ramtop.inspector .comparison.shared progress { background: @ram_part2; }
+        .ramtop.inspector .comparison.kernel progress { background: @ram_part3; }
+        .ramtop.inspector .comparison.buffers progress { background: @ram_part4; }
+        .ramtop.inspector .comparison.residual progress { background: @ram_part5; }
+        .ramtop.inspector .comparison.free progress { background: @ram_part6; }
+        .ramtop.inspector button.part-link {
+            background: transparent; padding: 0 4px; border-radius: 6px; outline-offset: -2px;
+        }
+        .ramtop.inspector button.part-link:hover, .ramtop.inspector button.part-link.part-hover {
+            background: alpha(@ram_key, .7);
+        }
+        .ramtop.inspector label.chevron { font-size: 18px; color: @ram_secondary; }
+        .ramtop.inspector button.back, .ramtop.inspector button.pager {
+            padding: 3px 12px; border-radius: 8px; font-weight: 600; outline-offset: -2px;
+        }
+        .ramtop.inspector button.back:hover, .ramtop.inspector button.pager:hover {
+            background: @ram_line;
+        }
+        .ramtop.inspector button.pager:disabled { opacity: .5; }
+        .ramtop.inspector .history-panel {
+            background: mix(@ram_panel, @ram_key, 0.42);
+            border-radius: 12px; padding: 10px 16px; border: 1px solid @ram_line;
+        }
+        .ramtop.inspector dropdown > button { padding: 4px 12px; }
+        .ramtop.inspector dropdown > button:hover { background: @ram_line; }
+        .ramtop.inspector dropdown popover contents { background: @ram_panel; color: @ram_ink; }
+        .ramtop.inspector dropdown listview { color: @ram_ink; background: @ram_panel; }
+        .ramtop.inspector dropdown listview row:selected { background: @ram_key; }
+        .ramtop.inspector .report { font-size: 14px; padding-top: 6px; }
     """)
     # Scope the override to Ramtop. Local GTK themes can paint an opaque window.
     Gtk.StyleContext.add_provider_for_display(
         Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1
     )
     return panel
+
+
+METRICS = ("RSS", "PSS", "USS (privat)", "RSS bersama", "Swap", "Swap PSS",
+           "PSS anonim", "PSS file", "PSS shmem")
+UNAVAILABLE = "Tidak tersedia"
+
+
+def read_text(path):
+    try:
+        return path.read_text(errors="replace")
+    except OSError:
+        return ""
+
+
+def counters(data):
+    result = {}
+    for line in data.splitlines():
+        words = line.split()
+        if len(words) >= 2 and words[1].isdecimal():
+            result[words[0].rstrip(":")] = int(words[1])
+    return result
+
+
+def amount(kib):
+    if kib is None:
+        return UNAVAILABLE
+    if kib < 1024:
+        return f"{kib} KiB"
+    if kib < 1024 ** 2:
+        return f"{kib / 1024:.1f} MiB".replace(".", ",")
+    return f"{kib / 1024 ** 2:.2f} GiB".replace(".", ",")
+
+
+def metric(name, value):
+    return f"{name}   {amount(value)}"
+
+
+def difference(a, b):
+    return a - b if a is not None and b is not None and a >= b else None
+
+
+def measured_sum(*values):
+    return sum(values) if None not in values else None
+
+
+def proc_stat(path):
+    try:
+        data = (path / "stat").read_bytes()
+        name, rest = data.rsplit(b")", 1)
+        fields = rest.split()
+        return (int(fields[19]), int(fields[1]), fields[0], int(fields[6]),
+                int(fields[11]) + int(fields[12]), int(fields[17]),
+                os.fsdecode(name.split(b"(", 1)[1]))
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def process_table():
+    result = {}
+    for path in PROC.iterdir():
+        if path.name.isdecimal():
+            stat = proc_stat(path)
+            if stat and stat[2] not in (b"Z", b"X") and not stat[3] & 0x00200000:
+                result[int(path.name)] = stat
+    return result
+
+
+def rollup(path):
+    f = counters(read_text(path / "smaps_rollup")).get
+    rss = f("Rss")
+    uss = measured_sum(f("Private_Clean"), f("Private_Dirty"))
+    return (rss, f("Pss"), uss, difference(rss, uss), f("Swap"), f("SwapPss"),
+            f("Pss_Anon"), f("Pss_File"), f("Pss_Shmem"))
+
+
+def page_tables(path):
+    for line in read_text(path / "status").splitlines():
+        if line.startswith("VmPTE:"):
+            fields = line.split()
+            if len(fields) > 1 and fields[1].isdecimal():
+                return int(fields[1])
+    return None
+
+
+def aggregate(rows):
+    totals = [0] * len(METRICS)
+    coverage = [0] * len(METRICS)
+    for row in rows:
+        for i, value in enumerate(row):
+            if value is not None:
+                totals[i] += value
+                coverage[i] += 1
+    return [n if count else None for n, count in zip(totals, coverage)], coverage
+
+
+def unescape(value):
+    for encoded, char in ((r"\040", " "), (r"\011", "\t"), (r"\012", "\n"), (r"\134", "\\")):
+        value = value.replace(encoded, char)
+    return value
+
+
+def clean(value):
+    return "".join(char if char.isprintable() else ascii(char)[1:-1] for char in value)
+
+
+def mounts():
+    for entry in read_text(PROC / "self/mountinfo").splitlines():
+        head, sep, rest = entry.partition(" - ")
+        if sep:
+            _, _, device, root, point, *_ = head.split()
+            yield rest.split()[0], device, unescape(root), unescape(point)
+
+
+@dataclass
+class SystemSample:
+    total: int | None
+    used: int | None
+    available: int | None
+    free: int | None
+    occupied: int | None
+    parts: list[int | None]
+    deficit: int | None
+    kernel: list[tuple[str, str]]
+    tmpfs: list[tuple[str, str]]
+    swap_total: int | None
+    swap_used: int | None
+    swap_free: int | None
+    swap: list[tuple[str, str]]
+    psi: list[list[float | None]]
+    psi_total: list[int | None]
+    gpu: list[tuple[str, str]]
+    totals: list[int | None]
+    coverage: list[int]
+    processes: int
+    contributors: list[tuple[int, str, tuple[int | None, ...]]]
+
+
+def tmpfs_usage():
+    tmpfs = {}
+    for kind, device, root, point in mounts():
+        if kind == "tmpfs" and (device not in tmpfs or tmpfs[device][0] != "/" and root == "/"):
+            tmpfs[device] = root, point
+    usage = []
+    for _, point in tmpfs.values():
+        try:
+            fs = os.statvfs(point)
+            kib = (fs.f_blocks - fs.f_bfree) * fs.f_frsize // 1024
+        except OSError:
+            kib = None
+        usage.append((kib, point))
+    usage.sort(key=lambda row: (1 if row[0] is None else -row[0], row[1]))
+    return [(clean(point), amount(kib)) for kib, point in usage]
+
+
+def swap_usage(f):
+    rows = [("Cache swap di RAM", amount(f("SwapCached")))]
+    if f("Zswap") is not None:
+        rows += [("zswap · RAM kompresi", amount(f("Zswap"))),
+                 ("zswap · Data asli", amount(f("Zswapped")))]
+    swaps = read_text(PROC / "swaps")
+    if not swaps:
+        rows.append(("Perangkat swap", UNAVAILABLE))
+    for entry in swaps.splitlines()[1:]:
+        fields = entry.split()
+        if len(fields) != 5:
+            continue
+        path, _, size, used, _ = fields
+        if used.isdecimal() and size.isdecimal():
+            rows.append((clean(unescape(path)), f"{amount(int(used))} / {amount(int(size))}"))
+        else:
+            rows.append((clean(unescape(path)), UNAVAILABLE))
+        device = Path(path).name
+        if device.startswith("zram") and device[4:].isdecimal():
+            mm = read_text(Path("/sys/class/block") / device / "mm_stat").split()
+            for i, name in enumerate(("Data asli", "Data kompresi", "RAM dan overhead")):
+                value = int(mm[i]) // 1024 if i < len(mm) and mm[i].isdecimal() else None
+                rows.append((f"{device} · {name}", amount(value)))
+    return rows
+
+
+def memory_pressure():
+    averages = [[None] * 3 for _ in range(2)]
+    totals = [None, None]
+    for line in read_text(PROC / "pressure/memory").splitlines():
+        fields = line.split()
+        if not fields or fields[0] not in ("some", "full"):
+            continue
+        index = 0 if fields[0] == "some" else 1
+        values = dict(word.split("=", 1) for word in fields[1:] if "=" in word)
+        for i, key in enumerate(("avg10", "avg60", "avg300")):
+            try:
+                value = float(values.get(key, ""))
+            except ValueError:
+                continue
+            if 0 <= value <= 100:
+                averages[index][i] = value
+        if values.get("total", "").isdecimal():
+            totals[index] = int(values["total"])
+    return averages, totals
+
+
+def gpu_usage(f):
+    rows = [(key, amount(f(key))) for key in ("GPUActive", "GPUReclaim")]
+    for card in sorted(Path("/sys/class/drm").glob("card*")):
+        if card.name[4:].isdecimal():
+            gtt = read_text(card / "device/mem_info_gtt_used").strip()
+            if gtt.isdecimal():
+                rows.append((f"{card.name} GTT", amount(int(gtt) // 1024)))
+    try:
+        buffers = list(Path("/sys/kernel/dma-buf/buffers").iterdir())
+    except OSError:
+        rows.append(("DMA-BUF", UNAVAILABLE))
+    else:
+        sizes = [read_text(buf / "size").strip() for buf in buffers]
+        sizes = [int(size) for size in sizes if size.isdecimal()]
+        kib = sum(sizes) // 1024 if sizes or not buffers else None
+        rows.append((f"DMA-BUF ({len(sizes)} terbaca, {len(buffers) - len(sizes)} hilang)", amount(kib)))
+    return rows
+
+
+def system_report():
+    f = counters((PROC / "meminfo").read_text()).get
+    total, free, available = f("MemTotal"), f("MemFree"), f("MemAvailable")
+    occupied = difference(total, free)
+    file = difference(f("Cached"), f("Shmem"))
+    extra = difference(f("KReclaimable"), f("SReclaimable"))
+    kernel = measured_sum(f("Slab"), f("PageTables"), f("KernelStack"),
+                          extra if f("KReclaimable") is not None else 0)
+    kernel_rows = [("Slab", f("Slab")), ("Slab reclaimable", f("SReclaimable")),
+                   ("Slab unreclaimable", f("SUnreclaim")), ("Page tables", f("PageTables")),
+                   ("Kernel stacks", f("KernelStack")), ("Reclaimable di luar slab", extra),
+                   ("Reclaimable termasuk slab", f("KReclaimable")),
+                   ("Unevictable", f("Unevictable"))]
+    parts = [f("AnonPages"), file, f("Shmem"), kernel, f("Buffers")]
+    accounted = measured_sum(*parts)
+    parts.extend([difference(occupied, accounted), free])
+    psi, psi_total = memory_pressure()
+
+    contributors = []
+    rows = []
+    for pid, stat in process_table().items():
+        path = PROC / str(pid)
+        memory = rollup(path)
+        pte = page_tables(path)
+        after = proc_stat(path)
+        if not after or stat[0] != after[0] or after[2] in (b"Z", b"X"):
+            rows.append((None,) * len(METRICS))
+            continue
+        rows.append(memory)
+        contributors.append((pid, clean(stat[6]), (*memory[6:9], pte)))
+    totals, coverage = aggregate(rows)
+    return SystemSample(
+        total=total, used=difference(total, available), available=available, free=free,
+        occupied=occupied, parts=parts, deficit=difference(accounted, occupied) or None,
+        kernel=[(name, amount(kib)) for name, kib in kernel_rows],
+        tmpfs=tmpfs_usage(), swap_total=f("SwapTotal"), swap_free=f("SwapFree"),
+        swap_used=difference(f("SwapTotal"), f("SwapFree")), swap=swap_usage(f),
+        psi=psi, psi_total=psi_total, gpu=gpu_usage(f), totals=totals,
+        coverage=coverage, processes=len(rows), contributors=contributors)
+
+
+def cgroup_report(groups):
+    result = ["Cgroup v2 dapat mencakup aplikasi lain."]
+    locations = [(Path(root), Path(point)) for kind, _, root, point in mounts() if kind == "cgroup2"]
+    if not groups:
+        result.append(UNAVAILABLE)
+    for group in sorted(groups):
+        result.append(clean(group))
+        for root, point in locations:
+            path = Path(group)
+            if not path.is_relative_to(root) or ".." in path.parts:
+                continue
+            folder = point / path.relative_to(root)
+            f = counters(read_text(folder / "memory.stat"))
+            if f:
+                for file, label in (("memory.current", "  memory.current (termasuk sub-cgroup)"),
+                                    ("memory.swap.current", "  memory.swap.current")):
+                    value = read_text(folder / file).strip()
+                    result.append(metric(label, int(value) // 1024 if value.isdecimal() else None))
+                for key, label in (("anon", "  Anonim"), ("file", "  Cache file termasuk shmem"), ("shmem", "    Shmem dalam cache file"),
+                                   ("kernel", "  Kernel"), ("slab_reclaimable", "    Slab reclaimable"),
+                                   ("slab_unreclaimable", "    Slab unreclaimable")):
+                    result.append(metric(label, f[key] // 1024 if key in f else None))
+                break
+        else:
+            result.append("  Counter cgroup tidak tersedia.")
+    return result
+
+
+def memfd_mappings(path, started):
+    try:
+        with (path / "maps").open("rb") as file:
+            count = sum(len(parts) == 6 and parts[5].startswith(b"/memfd:")
+                        for parts in (line.split(None, 5) for line in file))
+    except OSError:
+        return UNAVAILABLE
+    stat = proc_stat(path)
+    return count if stat and stat[0] == started else UNAVAILABLE
+
+
+@dataclass
+class Member:
+    key: tuple[int, int]
+    label: str
+    ticks: int
+    memory: tuple[int | None, ...]
+    status: str
+    details: str
+
+
+@dataclass
+class AppSample:
+    time: float
+    hz: int
+    members: list[Member]
+    groups: str
+    totals: list[int | None]
+    coverage: list[int]
+    processes: int
+
+
+def app_sample(processes, detail=None):
+    roots = {(p.pid, p.started) for p in processes}
+    stats = process_table()
+    children = defaultdict(list)
+    parents = {}
+    for pid, stat in sorted(stats.items()):
+        parent = stat[1]
+        if parent != pid and parent in stats and stats[parent][0] <= stat[0]:
+            children[parent].append(pid)
+            parents[pid] = parent
+    included = set()
+    todo = [pid for pid, stat in stats.items() if (pid, stat[0]) in roots]
+    while todo:
+        pid = todo.pop()
+        if pid not in included:
+            included.add(pid)
+            todo.extend(children[pid])
+    tree = [(pid, 0) for pid in sorted(included, reverse=True) if parents.get(pid) not in included]
+    members, groups = [], set()
+    hz = os.sysconf("SC_CLK_TCK")
+    uptime = read_text(PROC / "uptime").split()
+    uid = os.getuid()
+    inaccessible = 0
+    while tree:
+        pid, depth = tree.pop()
+        start, parent, _, _, ticks, threads, name = stats[pid]
+        path = PROC / str(pid)
+        try:
+            if path.stat().st_uid != uid:
+                inaccessible += 1
+                continue
+        except OSError:
+            inaccessible += 1
+            continue
+        memory = rollup(path)
+        try:
+            exe = clean(os.fsdecode(os.readlink(path / "exe")))
+        except OSError:
+            exe = UNAVAILABLE
+        try:
+            with (path / "cmdline").open("rb") as file:
+                raw = file.read(8193)
+            args = " ".join('"' + clean(os.fsdecode(arg)).replace('"', r'\"') + '"' for arg in raw[:8192].split(b"\0") if arg)
+            if len(raw) > 8192:
+                args += "…"
+        except OSError:
+            args = ""
+        group = read_text(path / "cgroup")
+        after = proc_stat(path)
+        if not after or after[0] != start:
+            inaccessible += 1
+            continue
+        tree.extend((child, depth + 1) for child in reversed(children[pid]))
+        key = pid, start
+        label = "  " * min(depth, 12) + ("↳" if depth else "•") + f"  {clean(name)} · {pid}"
+        status = [f"PID {pid}  ·  PPID {parent}  ·  {threads} thread",
+                  "Anggota kelompok aplikasi" if key in roots else "Proses turunan"]
+        if uptime and hz > 0:
+            seconds = max(0, int(float(uptime[0]) - start / hz))
+            status.append(f"Uptime   {seconds // 3600}j {seconds // 60 % 60}m {seconds % 60}d")
+        details = [f"Executable   {exe}", f"Command line   {args or UNAVAILABLE}",
+                   f"Cgroup   {clean(group.strip()) or UNAVAILABLE}"]
+        if all(value is None for value in memory):
+            f = counters(read_text(path / "status")).get
+            details += [metric("RSS (estimasi status)", f("VmRSS")), metric("Shmem RSS (estimasi status)", f("RssShmem")),
+                        metric("Swap privat (status)", f("VmSwap"))]
+        if key == detail:
+            details.append(f"Pemetaan memfd (/proc/PID/maps)   {memfd_mappings(path, start)}")
+        groups.update(line[3:] for line in group.splitlines() if line.startswith("0::"))
+        members.append(Member(key, label, ticks, memory, "\n".join(status), "\n".join(details)))
+
+    totals, coverage = aggregate(member.memory for member in members)
+    report = "\n".join(cgroup_report(groups)) if members else ""
+    return AppSample(monotonic(), hz, members, report, totals, coverage, len(members) + inaccessible)
+
+
+def note(message):
+    return Gtk.Label(label=message, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR,
+                     css_classes=["muted"])
+
+
+def value_row(parent, title, *, heading=False):
+    row = Gtk.Box(spacing=12, height_request=28)
+    row.append(Gtk.Label(label=title, xalign=0, hexpand=True, wrap=True,
+                         wrap_mode=Pango.WrapMode.WORD_CHAR, css_classes=["heading"] if heading else []))
+    value = Gtk.Label(xalign=1, selectable=True, css_classes=["number"])
+    row.append(value)
+    parent.append(row)
+    return value
+
+
+def set_rows(parent, rows):
+    while child := parent.get_first_child():
+        parent.remove(child)
+    for title, value in rows:
+        value_row(parent, title).set_label(value)
+
+
+def reveal(expander, _property):
+    viewport = expander.get_ancestor(Gtk.Viewport)
+    if expander.get_expanded() and viewport:
+        viewport.scroll_to(expander.get_child())
+
+
+def extra(parent, title, child):
+    expander = Gtk.Expander(label=title, child=child, css_classes=["inspect-extra"])
+    expander.connect("notify::expanded", reveal)
+    parent.append(expander)
+    return expander
+
+
+def set_meter(meter, used, total):
+    valid = bool(total) and used is not None
+    meter.set_visible(valid)
+    if valid:
+        meter.set_draw_func(draw_meter, used / total)
+
+
+def share(value, total):
+    if value is None or not total:
+        return "—"
+    percent = 100 * value / total
+    return "<0,1%" if 0 < percent < 0.1 else f"{percent:.1f}%".replace(".", ",")
+
+
+class ProcessMetrics(Gtk.Box):
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        heading = Gtk.Box(spacing=10, height_request=29)
+        heading.append(Gtk.Label(label="Memori proses", xalign=0, hexpand=True, css_classes=["heading"]))
+        self.coverage = note("Terbaca / terlihat")
+        heading.append(self.coverage)
+        self.append(heading)
+        self.rows = []
+        colors = {"PSS anonim": "anon", "PSS file": "file", "PSS shmem": "shared"}
+        for name in METRICS:
+            row = Gtk.Box(spacing=10, height_request=26)
+            row.append(Gtk.Label(label=name, width_request=110, xalign=0))
+            bar = Gtk.ProgressBar(hexpand=True, valign=Gtk.Align.CENTER, css_classes=["comparison"])
+            if name in colors:
+                bar.add_css_class(colors[name])
+            size = Gtk.Label(width_request=120, xalign=1, selectable=True, css_classes=["number"])
+            count = Gtk.Label(width_request=82, xalign=1, css_classes=["share"])
+            for child in (bar, size, count):
+                row.append(child)
+            self.append(row)
+            self.rows.append((bar, size, count))
+
+    def update(self, totals, coverage=None, processes=None):
+        self.coverage.set_visible(coverage is not None)
+        largest = max(value or 0 for value in totals) or 1
+        for i, ((bar, size, count), value) in enumerate(zip(self.rows, totals)):
+            bar.set_fraction((value or 0) / largest)
+            size.set_label(amount(value) if value is not None else "—")
+            count.set_visible(coverage is not None)
+            if coverage is not None:
+                count.set_label(f"{coverage[i]} / {processes}")
+
+
+def metrics_help(parent):
+    extra(parent, "Tentang metrik", note(
+        "Batang membandingkan metrik dengan nilai terbesar di tabel. Tanda — berarti data "
+        "/proc/PID/smaps_rollup tidak tersedia.\n\n"
+        "RSS dan swap dapat menghitung halaman bersama berulang kali. PSS dan Swap PSS membagi "
+        "proporsinya. USS menjumlahkan halaman privat bersih dan kotor. RSS bersama = RSS − USS. "
+        "RSS dan PSS biasa mengecualikan hugetlb.\n\n"
+        "PSS shmem mencakup tmpfs, memfd, dan memori bersama lainnya. Angka proses dapat beririsan "
+        "dengan cache file dan memori bersama di RAM fisik."))
+
+
+CONTRIBUTOR_METRICS = (
+    ("PSS anonim", "anon", "PSS membagi halaman anonim sesuai porsi tiap proses."),
+    ("PSS file", "file", "Hanya cache file yang dipetakan ke proses yang bisa ditelusuri."),
+    ("PSS shmem", "shared", "Sebagian tmpfs dan memfd bisa ada di RAM tanpa dipetakan ke proses."),
+    ("Tabel halaman (VmPTE)", "kernel", "VmPTE hanya mengukur tabel halaman. Slab dan stack kernel di luar angka ini."),
+)
+
+
+def ranked_contributors(sample, index):
+    ranked = []
+    readable = 0
+    for pid, name, values in sample.contributors:
+        kib = values[index]
+        if kib is not None:
+            readable += 1
+            if kib:
+                ranked.append((pid, name, kib))
+    ranked.sort(key=lambda row: (-row[2], row[0]))
+    return ranked, readable
+
+
+def contribution_gap(category, measured):
+    if measured is None:
+        return "Metrik per proses tidak tersedia."
+    if category is None:
+        return "Total kategori tidak tersedia."
+    if measured > category:
+        return (f"Jumlah per PID melebihi total kategori sebesar {amount(measured - category)}. "
+                "Waktu pengukuran dapat berbeda. Tekan F5 untuk mengukur ulang.")
+    if measured < category:
+        return f"{amount(category - measured)} belum terwakili oleh PID yang terbaca."
+    return ""
+
+
+def system_context(sample, index):
+    if index == 4:
+        return ("Kernel memakai buffer untuk blok perangkat penyimpanan. Linux melaporkan angka ini "
+                "untuk seluruh sistem tanpa rincian per PID.",
+                [("Cache file ≈", sample.parts[1]), ("RAM terisi", sample.occupied)])
+    if index == 5:
+        return ("Selisih antara RAM terisi dan kategori terukur dapat mencakup alokasi kernel, driver, "
+                "atau perubahan selama pembacaan. Selisih ini tidak bisa dikaitkan dengan satu PID.",
+                [("RAM terisi", sample.occupied), ("Jumlah kategori terukur", measured_sum(*sample.parts[:5]))])
+    return ("RAM bebas belum dipakai proses. Estimasi RAM tersedia juga mencakup memori yang bisa "
+            "dilepas kernel.",
+            [("RAM tersedia ≈", sample.available), ("Total RAM", sample.total)])
+
+
+class ContributorView(Gtk.Box):
+    PAGE_SIZE = 10
+
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.index = None
+        self.page = 0
+        self.ranked = []
+        self.back = Gtk.Button(label="‹  RAM fisik", halign=Gtk.Align.START, css_classes=["back"],
+                               tooltip_text="Kembali ke RAM fisik (Esc)")
+        header = Gtk.Box(spacing=12, height_request=36)
+        header.append(self.back)
+        self.append(header)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, valign=Gtk.Align.START, margin_end=10)
+        self.scroll = Gtk.ScrolledWindow(child=body, vexpand=True, height_request=150,
+                                         hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.append(self.scroll)
+        self.swatch = Gtk.Box(width_request=12, height_request=12, valign=Gtk.Align.CENTER)
+        self.name = Gtk.Label(xalign=0, hexpand=True, css_classes=["inspect-title"])
+        self.total = Gtk.Label(xalign=1, selectable=True, css_classes=["inspect-title"])
+        for child in (self.swatch, self.name, self.total):
+            header.append(child)
+        summary = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, css_classes=["history-panel"])
+        heading = Gtk.Box(spacing=12, height_request=28)
+        self.metric = Gtk.Label(xalign=0, hexpand=True, wrap=True, css_classes=["heading"])
+        self.coverage = note("")
+        heading.append(self.metric)
+        heading.append(self.coverage)
+        summary.append(heading)
+        self.meter = Gtk.ProgressBar(hexpand=True)
+        summary.append(self.meter)
+        self.explanation = note("")
+        summary.append(self.explanation)
+        body.append(summary)
+        self.context = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        body.append(self.context)
+        self.table = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        body.append(self.table)
+        titles = Gtk.Box(spacing=12, height_request=26)
+        self.count = Gtk.Label(xalign=0, width_request=166, css_classes=["muted"])
+        titles.append(self.count)
+        titles.append(Gtk.Label(label="PID", xalign=1, width_request=74, css_classes=["muted"]))
+        titles.append(Gtk.Label(label="Pemakaian", xalign=1, hexpand=True, css_classes=["muted"]))
+        self.table.append(titles)
+        self.rows = []
+        for _ in range(self.PAGE_SIZE):
+            row = Gtk.Box(spacing=12, height_request=28)
+            name = Gtk.Label(xalign=0, width_request=166, max_width_chars=16,
+                             ellipsize=Pango.EllipsizeMode.END)
+            pid = Gtk.Label(xalign=1, width_request=74, selectable=True, css_classes=["share"])
+            bar = Gtk.ProgressBar(hexpand=True, valign=Gtk.Align.CENTER,
+                                  tooltip_text="Dibandingkan dengan proses terbesar di kategori ini")
+            size = Gtk.Label(xalign=1, width_request=100, selectable=True, css_classes=["number"])
+            for child in (name, pid, bar, size):
+                row.append(child)
+            self.table.append(row)
+            self.rows.append((row, name, pid, bar, size))
+        self.pager = Gtk.Box(spacing=12)
+        self.previous = Gtk.Button(label="‹  Sebelumnya", tooltip_text="Halaman sebelumnya", css_classes=["pager"])
+        self.next = Gtk.Button(label="Berikutnya  ›", tooltip_text="Halaman berikutnya", css_classes=["pager"])
+        for button in (self.back, self.previous, self.next):
+            button.set_cursor_from_name("pointer")
+            button.update_property([Gtk.AccessibleProperty.LABEL], [button.get_tooltip_text()])
+        self.previous.connect("clicked", self.turn_page, -1)
+        self.next.connect("clicked", self.turn_page, 1)
+        self.position = Gtk.Label(hexpand=True, css_classes=["muted"])
+        for child in (self.previous, self.position, self.next):
+            self.pager.append(child)
+        self.append(self.pager)
+
+    def set_coverage(self, used, total, color, hint):
+        valid = bool(total) and used is not None and 0 <= used <= total
+        self.meter.set_visible(valid)
+        if valid:
+            self.meter.set_css_classes(["comparison", color])
+            self.meter.set_fraction(used / total)
+            self.meter.set_tooltip_text(hint)
+
+    def update(self, sample):
+        index = self.index
+        self.swatch.set_css_classes(["swatch", f"part{index}"])
+        self.name.set_label(PARTS[index][0])
+        total = sample.parts[index]
+        self.total.set_label("−" + amount(sample.deficit) if index == 5 and sample.deficit else amount(total))
+        if index >= len(CONTRIBUTOR_METRICS):
+            message, rows = system_context(sample, index)
+            self.metric.set_label("Tanpa rincian per PID")
+            self.coverage.set_label(f"{share(total, sample.total)} dari RAM fisik" if total is not None and sample.total else "")
+            self.set_coverage(total, sample.total, ("buffers", "residual", "free")[index - 4],
+                              "Bagian kategori dari RAM fisik")
+            self.explanation.set_label(message)
+            set_rows(self.context, [(title, amount(value)) for title, value in rows])
+            self.table.set_visible(False)
+            self.pager.set_visible(False)
+            self.context.set_visible(True)
+            return
+        label, color, note_text = CONTRIBUTOR_METRICS[index]
+        self.ranked, readable = ranked_contributors(sample, index)
+        measured = sum(kib for _, _, kib in self.ranked) if readable else None
+        self.metric.set_label(f"{label}   {amount(measured)}")
+        self.coverage.set_label(f"{readable} / {sample.processes} PID terbaca")
+        self.set_coverage(measured, total, color, "Bagian kategori yang terukur dari PID yang terbaca")
+        self.explanation.set_label(f"{note_text} {contribution_gap(total, measured)}".strip())
+        self.context.set_visible(not self.ranked)
+        self.table.set_visible(bool(self.ranked))
+        if not self.ranked:
+            message = ("Semua PID yang terbaca mencatat 0 KiB." if readable else
+                       "Izin akses /proc atau dukungan kernel bisa membatasi pembacaan.")
+            set_rows(self.context, [])
+            self.context.append(note(message))
+        for _, _, _, bar, _ in self.rows:
+            bar.set_css_classes(["comparison", color])
+        self.count.set_label(f"Proses ({len(self.ranked)})")
+        self.show_page()
+
+    def turn_page(self, _button, direction):
+        self.page += direction
+        self.show_page()
+        self.scroll.get_vadjustment().set_value(0)
+
+    def show_page(self):
+        pages = max(1, math.ceil(len(self.ranked) / self.PAGE_SIZE))
+        self.page = min(max(0, self.page), pages - 1)
+        self.pager.set_visible(pages > 1)
+        self.previous.set_sensitive(self.page > 0)
+        self.next.set_sensitive(self.page + 1 < pages)
+        first = self.page * self.PAGE_SIZE
+        end = min(first + self.PAGE_SIZE, len(self.ranked))
+        self.position.set_label(f"{first + 1}–{end} dari {len(self.ranked)} proses")
+        for index, (row, name, pid, bar, size) in enumerate(self.rows, first):
+            row.set_visible(index < len(self.ranked))
+            if index < len(self.ranked):
+                process_id, title, kib = self.ranked[index]
+                name.set_label(title)
+                name.set_tooltip_text(title)
+                pid.set_label(str(process_id))
+                bar.set_fraction(kib / self.ranked[0][2])
+                size.set_label(amount(kib))
+
+
+class MemoryView(Gtk.Box):
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.sample = None
+        self.hovered = self.pressed = None
+        self.detail = None
+        self.overview = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.append(self.overview)
+        self.create_summary()
+        self.tabs = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE,
+                              transition_duration=160, vexpand=True)
+        self.overview.append(Gtk.StackSwitcher(stack=self.tabs, css_classes=["inspect-tabs"]))
+        self.overview.append(self.tabs)
+        self.create_physical()
+        self.create_processes()
+        self.create_swap()
+        self.create_devices()
+
+    def tab(self, title):
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_end=10,
+                       valign=Gtk.Align.START)
+        scroll = Gtk.ScrolledWindow(child=page, height_request=150, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.tabs.add_titled(scroll, title, title)
+        return page
+
+    def create_summary(self):
+        hero = Gtk.Box(spacing=14, css_classes=["memory-hero"])
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, hexpand=True,
+                       valign=Gtk.Align.CENTER)
+        left.set_tooltip_text("RAM terpakai = total − estimasi RAM tersedia.")
+        heading = Gtk.Box(spacing=10)
+        heading.append(Gtk.Label(label="RAM terpakai", xalign=0, hexpand=True, css_classes=["heading"]))
+        self.percent = Gtk.Label(css_classes=["hero-percent"])
+        heading.append(self.percent)
+        left.append(heading)
+        usage = Gtk.Box(spacing=8)
+        self.used = Gtk.Label(valign=Gtk.Align.END, css_classes=["hero-value"])
+        self.total = Gtk.Label(valign=Gtk.Align.END, css_classes=["hero-total"])
+        usage.append(self.used)
+        usage.append(self.total)
+        left.append(usage)
+        self.meter = Gtk.DrawingArea(content_height=14, can_target=False)
+        left.append(self.meter)
+        footer = Gtk.Box(spacing=18)
+        self.available = Gtk.Label(css_classes=["hero-foot"])
+        self.free = Gtk.Label(css_classes=["hero-foot"])
+        footer.append(self.available)
+        footer.append(self.free)
+        left.append(footer)
+        hero.append(left)
+        cat = Gtk.DrawingArea(content_width=168, content_height=108, can_target=False)
+        cat.set_draw_func(draw_sleeping_cat)
+        hero.append(cat)
+        self.overview.append(hero)
+
+    def create_physical(self):
+        page = self.tab("RAM fisik")
+        chart = Gtk.Box(spacing=16)
+        self.ring = Gtk.DrawingArea(content_width=210, content_height=210)
+        motion = Gtk.EventControllerMotion()
+        motion.connect("motion", self.on_ring_motion)
+        motion.connect("leave", lambda _motion: self.highlight(None))
+        self.ring.add_controller(motion)
+        click = Gtk.GestureClick(button=Gdk.BUTTON_PRIMARY)
+        click.connect("pressed", self.on_ring_press)
+        click.connect("released", self.on_ring_release)
+        self.ring.add_controller(click)
+        overlay = Gtk.Overlay(child=self.ring, valign=Gtk.Align.CENTER)
+        overlay.set_tooltip_text("Diagram mencakup seluruh RAM. Terisi = total − bebas.")
+        center = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, halign=Gtk.Align.CENTER,
+                         valign=Gtk.Align.CENTER, can_target=False)
+        self.occupied = Gtk.Label(css_classes=["ring-value"])
+        center.append(self.occupied)
+        center.append(Gtk.Label(label="Terisi", css_classes=["muted"]))
+        overlay.add_overlay(center)
+        chart.append(overlay)
+        legend = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+        self.parts = []
+        self.buttons = []
+        for i, (name, hint) in enumerate(PARTS):
+            row = Gtk.Box(spacing=6, height_request=31)
+            row.append(Gtk.Box(width_request=12, height_request=12, valign=Gtk.Align.CENTER,
+                               css_classes=["swatch", f"part{i}"]))
+            row.append(Gtk.Label(label=name, xalign=0, hexpand=True, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR))
+            size = Gtk.Label(xalign=1, css_classes=["number"])
+            percent = Gtk.Label(width_request=62, xalign=1, css_classes=["share"])
+            row.append(size)
+            row.append(percent)
+            row.append(Gtk.Label(label="›", css_classes=["chevron"]))
+            self.parts.append((size, percent))
+            button = Gtk.Button(child=row, tooltip_text=hint, css_classes=["part-link"])
+            button.set_cursor_from_name("pointer")
+            button.connect("clicked", self.open_part, i)
+            self.buttons.append(button)
+            legend.append(button)
+        chart.append(legend)
+        page.append(chart)
+        self.discrepancy = note("")
+        page.append(self.discrepancy)
+        details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.kernel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        details.append(self.kernel)
+        details.append(note("Reclaimable mencakup bagian slab yang bisa dilepas saat RAM menipis. "
+                            "Unevictable dapat beririsan dengan kategori lain."))
+        extra(page, "Rincian kernel", details)
+        extra(page, "Cara membaca angka", note(
+            "RAM terpakai = total − tersedia. RAM terisi = total − bebas. Kernel memperkirakan "
+            "RAM tersedia dengan memperhitungkan memori yang bisa dilepas.\n\n"
+            "≈ menandai estimasi. Cache file mengurangi Shmem, yang mencakup tmpfs dan memfd. "
+            "Selisih yang belum terhitung adalah sisa RAM terisi setelah dikurangi kategori terukur. "
+            "Alokasi driver, kernel, dan perubahan saat membaca /proc/meminfo dapat memengaruhinya."))
+
+    def hit(self, x, y):
+        if self.sample:
+            return ring_part(self.ring.get_width(), self.ring.get_height(), x, y,
+                             self.sample.parts, self.sample.total)
+        return None
+
+    def highlight(self, index):
+        if self.hovered == index:
+            return
+        if self.hovered is not None:
+            self.buttons[self.hovered].remove_css_class("part-hover")
+        self.hovered = index
+        self.ring.set_draw_func(partial(draw_ring, parts=self.sample.parts, total=self.sample.total,
+                                        hover=index))
+        self.ring.set_cursor_from_name("pointer" if index is not None else None)
+        if index is not None:
+            self.buttons[index].add_css_class("part-hover")
+
+    def on_ring_motion(self, _motion, x, y):
+        self.highlight(self.hit(x, y))
+
+    def on_ring_press(self, _click, _count, x, y):
+        self.pressed = self.hit(x, y)
+
+    def on_ring_release(self, _click, _count, x, y):
+        index = self.pressed
+        self.pressed = None
+        if index is not None and self.hit(x, y) == index:
+            self.open_part(None, index)
+
+    def open_part(self, _button, index):
+        if self.detail is None:
+            self.detail = ContributorView()
+            self.detail.back.connect("clicked", self.back_to_chart)
+            self.append(self.detail)
+        self.highlight(None)
+        self.detail.index = index
+        self.detail.page = 0
+        self.detail.update(self.sample)
+        self.overview.set_visible(False)
+        self.detail.set_visible(True)
+        self.detail.scroll.get_vadjustment().set_value(0)
+        self.detail.back.grab_focus()
+
+    def back_to_chart(self, _button=None):
+        if self.detail is None or self.detail.index is None:
+            return False
+        index = self.detail.index
+        self.detail.index = None
+        self.detail.ranked = []
+        self.detail.set_visible(False)
+        self.overview.set_visible(True)
+        self.buttons[index].grab_focus()
+        return True
+
+    def create_processes(self):
+        page = self.tab("Proses")
+        self.metrics = ProcessMetrics()
+        page.append(self.metrics)
+        metrics_help(page)
+
+    def create_swap(self):
+        page = self.tab("Swap & PSI")
+        self.swap_used = value_row(page, "Swap terpakai", heading=True)
+        self.swap_meter = Gtk.DrawingArea(content_height=12, can_target=False)
+        page.append(self.swap_meter)
+        self.swap_free = value_row(page, "Swap bebas")
+        page.append(Gtk.Label(label="Tekanan memori (PSI)", xalign=0, css_classes=["heading"]))
+        table = Gtk.Grid(column_homogeneous=True, column_spacing=6, row_spacing=8)
+        for i, title in enumerate(("Stall", "10 dtk", "60 dtk", "300 dtk", "Total (µs)")):
+            table.attach(Gtk.Label(label=title, xalign=1 if i else 0, css_classes=["muted"]), i, 0, 1, 1)
+        self.pressure = []
+        for i, title in enumerate(("Sebagian", "Semua"), 1):
+            table.attach(Gtk.Label(label=title, xalign=0), 0, i, 1, 1)
+            cells = [Gtk.Label(xalign=1, selectable=True, css_classes=["number"]) for _ in range(4)]
+            for j, cell in enumerate(cells, 1):
+                table.attach(cell, j, i, 1, 1)
+            self.pressure.append(cells)
+        page.append(table)
+        page.append(note("PSI mengukur persentase waktu saat sebagian atau semua tugas aktif "
+                         "menunggu memori. Kolom terakhir menunjukkan total waktu tunggu."))
+        self.swap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        extra(page, "Rincian swap", self.swap)
+
+    def create_devices(self):
+        page = self.tab("Perangkat")
+        page.append(Gtk.Label(label="GPU dan buffer", xalign=0, css_classes=["heading"]))
+        self.gpu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.append(self.gpu)
+        page.append(note("DMA-BUF mencakup buffer bersama lintas perangkat. Lokasi fisik buffer "
+                         "bergantung pada driver. Angka ini dapat beririsan dengan RAM terisi."))
+        page.append(Gtk.Label(label="Tmpfs", xalign=0, css_classes=["heading"]))
+        page.append(note("Alokasi filesystem tmpfs yang terlihat dapat mencakup halaman di swap."))
+        self.tmpfs = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.append(self.tmpfs)
+
+    def update(self, sample):
+        self.sample = sample
+        self.highlight(None)
+        self.pressed = None
+        if self.detail and self.detail.index is not None:
+            self.detail.update(sample)
+        self.percent.set_label(f"{sample.used / sample.total:.0%}"
+                               if sample.total and sample.used is not None else "—")
+        self.used.set_label(amount(sample.used) if sample.used is not None else "—")
+        self.total.set_label("/ " + amount(sample.total))
+        self.available.set_label("Tersedia ≈ " + amount(sample.available) if sample.available is not None else "Tersedia —")
+        self.free.set_label("Bebas " + amount(sample.free) if sample.free is not None else "Bebas —")
+        set_meter(self.meter, sample.used, sample.total)
+        self.occupied.set_label(amount(sample.occupied) if sample.occupied is not None else "—")
+        self.ring.set_draw_func(partial(draw_ring, parts=sample.parts, total=sample.total))
+        for (size, percent), kib in zip(self.parts, sample.parts):
+            size.set_label(amount(kib) if kib is not None else "—")
+            percent.set_label(share(kib, sample.total))
+        if sample.deficit:
+            size, percent = self.parts[5]
+            size.set_label("−" + amount(sample.deficit))
+            percent.set_label("")
+            self.discrepancy.set_label("Jumlah kategori melebihi RAM terisi. Perbarui untuk mengukur ulang.")
+        elif None in sample.parts:
+            self.discrepancy.set_label("Beberapa kategori tidak tersedia.")
+        self.discrepancy.set_visible(None in sample.parts)
+        set_rows(self.kernel, sample.kernel)
+        self.metrics.update(sample.totals, sample.coverage, sample.processes)
+        self.swap_used.set_label("Nonaktif" if sample.swap_total == 0 else
+                                 f"{amount(sample.swap_used)} / {amount(sample.swap_total)}")
+        set_meter(self.swap_meter, sample.swap_used, sample.swap_total)
+        self.swap_free.set_label(amount(sample.swap_free))
+        for row, values, total in zip(self.pressure, sample.psi, sample.psi_total):
+            for cell, value in zip(row, values):
+                cell.set_label(f"{value:.2f}%".replace(".", ",") if value is not None else "—")
+            row[-1].set_label(str(total) if total is not None else "—")
+        set_rows(self.swap, sample.swap)
+        set_rows(self.gpu, sample.gpu)
+        set_rows(self.tmpfs, sample.tmpfs)
+        if not sample.tmpfs:
+            self.tmpfs.append(note("Tidak ada filesystem tmpfs yang terlihat."))
+
+
+def draw_trend(_widget, context, width, height, points, color):
+    if not points or width < 10 or height < 10:
+        return
+    values = [n for _, n in points]
+    low, high = min(values), max(values)
+    start = points[0][0]
+    duration = points[-1][0] - start
+    rgb = [channel / 255 for channel in bytes.fromhex(color[1:])]
+    for i, (time, value) in enumerate(points):
+        x = 5 + (width - 10) * (time - start) / duration if duration else 5
+        y = height - 5 - (height - 10) * (value - low) / (high - low) if high != low else height / 2
+        if i:
+            context.line_to(x, y)
+        else:
+            context.move_to(x, y)
+    if duration:
+        line = context.copy_path()
+        context.line_to(x, height)
+        context.line_to(5, height)
+        context.close_path()
+        context.set_source_rgba(*rgb, 0.14)
+        context.fill()
+        context.append_path(line)
+        context.set_source_rgb(*rgb)
+        context.set_line_join(cairo.LINE_JOIN_ROUND)
+        context.set_line_width(2.5)
+        context.stroke()
+    context.set_source_rgb(*rgb)
+    context.arc(x, y, 3, 0, math.tau)
+    context.fill()
+
+
+def leak_notice(history, elapsed):
+    if not history:
+        return "Menunggu sampel PSS lengkap."
+    if elapsed < 120 or len(history) < 9:
+        return "Deteksi dimulai setelah 2 menit dan 9 sampel stabil."
+    values = [point[2] for point in list(history)[-9:]]
+    growth = values[-1] - values[0]
+    rising = sum(b > a for a, b in zip(values, values[1:]))
+    change = f"{(values[-1] - history[0][2]) / 1024:+.1f} MiB".replace(".", ",")
+    if rising >= 6 and growth >= max(16384, values[0] // 10):
+        return (f"Indikasi kebocoran. PSS anonim terus naik ({change} sejak awal). "
+                "Peningkatan beban kerja juga bisa memicu pola ini.")
+    return f"Belum ada pola kenaikan berkelanjutan. PSS anonim {change} sejak awal."
+
+
+def selectable_text():
+    return Gtk.Label(xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, selectable=True,
+                     css_classes=["report"])
+
+
+class AppView(Gtk.Box):
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_end=10,
+                         valign=Gtk.Align.START, visible=False)
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, css_classes=["history-panel"])
+        self.append(panel)
+        self.history = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        panel.append(self.history)
+        heading = Gtk.Box(spacing=10)
+        heading.append(Gtk.Label(label="Riwayat PSS", xalign=0, hexpand=True, css_classes=["heading"]))
+        self.duration = note("")
+        heading.append(self.duration)
+        self.history.append(heading)
+        self.trends = []
+        for i, name in enumerate(("Total", "Anonim")):
+            row = Gtk.Box(spacing=12)
+            row.append(Gtk.Box(width_request=12, height_request=12, valign=Gtk.Align.CENTER,
+                               css_classes=["swatch", f"part{i}"]))
+            row.append(Gtk.Label(label=name, xalign=0, width_request=64))
+            chart = Gtk.DrawingArea(content_height=30, hexpand=True,
+                                    tooltip_text="Rentang minimum hingga maksimum selama sesi")
+            span = Gtk.Label(xalign=1, selectable=True, width_request=206, css_classes=["number"])
+            row.append(chart)
+            row.append(span)
+            self.history.append(row)
+            self.trends.append((chart, span))
+        self.feedback = note("")
+        self.feedback.set_selectable(True)
+        panel.append(self.feedback)
+        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.append(self.content)
+        self.metrics = ProcessMetrics()
+        self.content.append(self.metrics)
+        self.groups = selectable_text()
+        self.cgroup = extra(self.content, "Cgroup v2", self.groups)
+        self.details = selectable_text()
+        self.process = extra(self.content, "Detail proses", self.details)
+        metrics_help(self.content)
+
+    def update_history(self, history):
+        elapsed = int(history[-1][0] - history[0][0]) if history else 0
+        if history:
+            self.duration.set_label(f"{len(history)} sampel · {elapsed // 60} mnt {elapsed % 60} dtk"
+                                    if elapsed else "Sampel pertama")
+            for index, (chart, span) in enumerate(self.trends):
+                points = [(point[0], point[index + 1]) for point in history]
+                chart.set_draw_func(partial(draw_trend, points=points, color=COLORS[index]))
+                values = [value for _, value in points]
+                low, high = min(values), max(values)
+                span.set_label(amount(low) if low == high else f"{amount(low)} – {amount(high)}")
+        self.feedback.set_label(leak_notice(history, elapsed))
+
+    def update(self, sample, member, cpu, history):
+        self.history.set_visible(member is None and bool(history))
+        self.cgroup.set_visible(member is None)
+        self.process.set_visible(member is not None)
+        self.content.set_visible(bool(sample.members))
+        if not sample.members:
+            self.feedback.set_label("Proses yang dipilih sudah keluar atau tidak dapat dibaca.")
+        elif member is not None:
+            percent = (f"{cpu[member.key]:.1f}% dari satu inti".replace(".", ",")
+                       if member.key in cpu else "Menunggu sampel berikutnya")
+            self.feedback.set_label(f"CPU   {percent}\n{member.status}")
+            self.details.set_label(member.details)
+            self.metrics.update(member.memory)
+        else:
+            self.update_history(history)
+            missing = sample.processes - len(sample.members)
+            notice = f"{missing} cabang proses keluar atau tidak dapat dibaca.\n" if missing else ""
+            self.groups.set_label(notice + sample.groups)
+            self.metrics.update(sample.totals, sample.coverage, sample.processes)
+        self.set_visible(True)
+
+
+class Inspector(Gtk.Window):
+    def __init__(self, parent, name, processes=None):
+        super().__init__(transient_for=parent, modal=True, title=name, default_width=664, default_height=612)
+        self.add_css_class("ramtop")
+        self.add_css_class("inspector")
+        self.processes = processes
+        self.closed = self.busy = False
+        self.timer = 0
+        self.sample = None
+        self.cpu = {}
+        self.previous = {}
+        self.previous_time = None
+        self.history = deque(maxlen=80)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=4,
+                      margin_bottom=16, margin_start=24, margin_end=24)
+        self.set_child(box)
+        header = Gtk.Box(spacing=10, css_classes=["inspect-header"])
+        kitten = Gtk.DrawingArea(content_width=39, content_height=30, can_target=False)
+        kitten.set_draw_func(draw_kitten, FUR)
+        header.append(kitten)
+        header.append(Gtk.Label(label=name, xalign=0, hexpand=True, ellipsize=Pango.EllipsizeMode.END,
+                                css_classes=["inspect-title"]))
+        self.refresh_button = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Perbarui (F5)",
+                                         css_classes=["tool"])
+        self.refresh_button.update_property([Gtk.AccessibleProperty.LABEL], ["Perbarui"])
+        self.refresh_button.connect("clicked", self.refresh)
+        header.append(self.refresh_button)
+        dismiss = cross_button("Tutup", "tool")
+        dismiss.connect("clicked", lambda _button: self.close())
+        header.append(dismiss)
+        self.set_titlebar(Gtk.WindowHandle(child=header))
+        self.selector = Gtk.DropDown(enable_search=True, visible=False, tooltip_text="Pilih proses dalam pohon aplikasi")
+        self.selector.update_property([Gtk.AccessibleProperty.LABEL], ["Pilih proses dalam pohon aplikasi"])
+        self.selector_signal = self.selector.connect("notify::selected", self.select_process)
+        box.append(self.selector)
+        self.status = Gtk.Label(xalign=0, css_classes=["notice"])
+        box.append(self.status)
+        if processes is None:
+            self.memory = MemoryView()
+            self.memory.set_visible(False)
+            box.append(self.memory)
+        else:
+            self.app_view = AppView()
+            self.scroll = Gtk.ScrolledWindow(vexpand=True, child=self.app_view,
+                                            hscrollbar_policy=Gtk.PolicyType.NEVER)
+            box.append(self.scroll)
+        keyboard = Gtk.EventControllerKey()
+        keyboard.connect("key-pressed", self.on_key)
+        self.add_controller(keyboard)
+        self.connect("close-request", self.on_close)
+        self.refresh()
+
+    def on_key(self, _controller, key, *_args):
+        if key == Gdk.KEY_F5:
+            self.refresh()
+        elif key == Gdk.KEY_Escape:
+            if self.processes is None and self.memory.back_to_chart():
+                return True
+            self.close()
+        else:
+            return False
+        return True
+
+    def on_close(self, _window):
+        self.closed = True
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        return False
+
+    def refresh(self, _button=None):
+        if self.busy or self.closed:
+            return
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        self.busy = True
+        self.refresh_button.set_sensitive(False)
+        self.status.set_visible(not self.memory.get_visible() if self.processes is None
+                                else self.previous_time is None)
+        self.status.set_label("Membaca metrik Linux…")
+        selected = self.selected_member()
+        detail = selected.key if selected else None
+
+        def collect():
+            try:
+                result = system_report() if self.processes is None else app_sample(self.processes, detail)
+            except (OSError, ValueError, IndexError):
+                result = None
+            GLib.idle_add(self.finish, result, detail)
+
+        Thread(target=collect, daemon=True).start()
+
+    def periodic(self):
+        self.timer = 0
+        self.refresh()
+        return GLib.SOURCE_REMOVE
+
+    def finish(self, result, detail):
+        if self.closed:
+            return GLib.SOURCE_REMOVE
+        self.busy = False
+        self.refresh_button.set_sensitive(True)
+        self.status.set_visible(result is None)
+        if result is None:
+            self.status.set_label("Data Linux tidak dapat dibaca. Coba perbarui.")
+        elif self.processes is None:
+            self.memory.update(result)
+            self.memory.set_visible(True)
+        else:
+            self.show_sample(result)
+            member = self.selected_member()
+            if member and detail != member.key:
+                # A new PID was selected during this sample. Fetch its memfd detail.
+                self.refresh()
+                return GLib.SOURCE_REMOVE
+        if self.processes is not None:
+            self.timer = GLib.timeout_add_seconds(15, self.periodic)
+        return GLib.SOURCE_REMOVE
+
+    def selected_member(self):
+        index = self.selector.get_selected() - 1
+        if self.sample and 0 <= index < len(self.sample.members):
+            return self.sample.members[index]
+        return None
+
+    def show_sample(self, sample):
+        before = [(m.key, m.label) for m in self.sample.members] if self.sample else []
+        after = [(m.key, m.label) for m in sample.members]
+        if before != after:
+            old = self.selected_member()
+            selection = next((i for i, (key, _) in enumerate(after, 1) if old and key == old.key), 0)
+            self.selector.handler_block(self.selector_signal)
+            self.selector.set_model(Gtk.StringList.new(["Ringkasan aplikasi dan riwayat",
+                                                         *[m.label for m in sample.members]]))
+            self.selector.set_selected(selection)
+            self.selector.set_visible(bool(sample.members))
+            self.selector.handler_unblock(self.selector_signal)
+            if old and not selection:
+                self.scroll.get_vadjustment().set_value(0)
+
+        current = {member.key: member.ticks for member in sample.members}
+        complete = bool(current) and sample.coverage[1] == sample.coverage[6] == sample.processes
+        if current.keys() != self.previous.keys() or not complete:
+            self.history.clear()
+        if complete and (not self.history or sample.time - self.history[-1][0] >= 10):
+            self.history.append((sample.time, sample.totals[1], sample.totals[6]))
+        elapsed = sample.time - self.previous_time if self.previous_time is not None else 0
+        self.cpu = {key: 100 * (ticks - self.previous[key]) / (sample.hz * elapsed)
+                    for key, ticks in current.items() if key in self.previous and ticks >= self.previous[key]
+                    and sample.hz > 0 and elapsed >= .25}
+        self.previous, self.previous_time = current, sample.time
+        self.sample = sample
+        self.app_view.update(sample, self.selected_member(), self.cpu, self.history)
+
+    def select_process(self, *_args):
+        if self.sample is None:
+            return
+        member = self.selected_member()
+        self.scroll.get_vadjustment().set_value(0)
+        self.app_view.update(self.sample, member, self.cpu, self.history)
+        if member:
+            self.refresh()
 
 
 class RamtopWindow(Gtk.ApplicationWindow):
@@ -580,7 +2001,11 @@ class RamtopWindow(Gtk.ApplicationWindow):
             row.append(kitten)
             label = Gtk.Label(label=name, xalign=0, hexpand=True, max_width_chars=20,
                               ellipsize=Pango.EllipsizeMode.END)
-            row.append(label)
+            detail = Gtk.Button(child=label, hexpand=True, css_classes=["detail-link"],
+                                tooltip_text=f"Periksa {name}")
+            detail.update_property([Gtk.AccessibleProperty.LABEL], [f"Periksa {name}"])
+            detail.connect("clicked", self.open_inspector, name, processes)
+            row.append(detail)
             row.append(Gtk.Label(label=format_memory(pss), xalign=1, css_classes=["amount"]))
             if any(process.can_stop for process in processes):
                 button = cross_button(f"Hentikan {name}", "stop")
@@ -593,6 +2018,13 @@ class RamtopWindow(Gtk.ApplicationWindow):
         if notice:
             self.listing.append(Gtk.Label(label=notice, wrap=True, xalign=0,
                                           margin_top=6, css_classes=["notice"]))
+        inspect = Gtk.Button(label="Memory Inspector", halign=Gtk.Align.START, margin_top=8,
+                             css_classes=["inspect-link"])
+        inspect.connect("clicked", self.open_inspector, "Memory Inspector")
+        self.listing.append(inspect)
+
+    def open_inspector(self, _button, name, processes=None):
+        Inspector(self, name, processes).present()
 
 
 def activate(app):
