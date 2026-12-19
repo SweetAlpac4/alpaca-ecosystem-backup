@@ -317,6 +317,7 @@ def scene(width, rows, tick, status=None, *, rainy=False):
 class Tabby:
     def __init__(self):
         self.pairs = {}
+        self.previous = None
         self.animate = os.getenv("SONORA_REDUCED_MOTION") != "1"
 
     def style(self, front, back):
@@ -330,7 +331,7 @@ class Tabby:
             self.pairs[pair] = curses.color_pair(index)
         return self.pairs[pair]
 
-    def draw(self, screen, top, left, width, rows, status=None, *, rainy=False):
+    def draw(self, screen, top, left, width, rows, status=None, *, rainy=False, incremental=False):
         if rows < 5 or not curses.has_colors() or curses.COLORS < 8:
             face = (r" /\_/\  z", "( -.- )", " (u u)")
             if rainy:
@@ -341,12 +342,21 @@ class Tabby:
                 screen.addstr(top + (rows - 3) // 2 + i, left + (width - 9) // 2, line)
             return
         tick = int(time.monotonic() * 5) if self.animate else 0
-        self.draw_pixels(screen, top, left, scene(width, rows, tick, status, rainy=rainy))
+        pixels = scene(width, rows, tick, status, rainy=rainy)
+        self.draw_pixels(screen, top, left, pixels, self.previous if incremental else None)
+        self.previous = pixels if status is None else None
 
-    def draw_pixels(self, screen, top, left, pixels):
+    def draw_pixels(self, screen, top, left, pixels, previous=None):
         for row in range(len(pixels) // 2):
-            for col, (upper, lower) in enumerate(zip(pixels[2 * row], pixels[2 * row + 1])):
+            y = 2 * row
+            if previous and pixels[y] == previous[y] and pixels[y+1] == previous[y+1]:
+                continue
+            for col, (upper, lower) in enumerate(zip(pixels[y], pixels[y+1])):
+                if previous and upper == previous[y][col] and lower == previous[y+1][col]:
+                    continue
                 if upper == lower == " ":
+                    if previous:
+                        screen.addch(top + row, left + col, " ", 0)
                     continue
                 if upper == lower:
                     char, style = "█", self.style(upper, " ")

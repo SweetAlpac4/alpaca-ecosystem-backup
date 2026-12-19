@@ -62,6 +62,10 @@ class Panel:
         self.reconnect_at = time.monotonic() + .25
         self.width = 0
         self.levels = []
+        self.online = False
+        self.status = ""
+        self.status_note = NOT_RUNNING
+        self.meta = {}
         self.jobs.clear()
         self.mode = None
         self.track = None
@@ -120,6 +124,7 @@ class Panel:
     def lyrics(self, data):
         state = data.get("state")
         rows = data.get("lines", [])
+        self.starts = []
         self.lines = [line["text"] for line in rows]
         if rows and all(isinstance(line["start_ms"], int) for line in rows):
             self.starts = [line["start_ms"] for line in rows]
@@ -241,11 +246,13 @@ class Panel:
                         self.disconnect()
                     else:
                         self.buffer.extend(data)
+                        if len(self.buffer) > 4 * 1024 * 1024 + 65536:
+                            raise ConnectionError("Sonora IPC")
                         while b"\n" in self.buffer:
                             line, _, self.buffer = self.buffer.partition(b"\n")
                             self.receive(*json.loads(line))
                         next_frame = 0
-                except OSError:
+                except (OSError, ValueError, KeyError, TypeError, IndexError):
                     self.disconnect()
             if 0 not in ready and ready:
                 continue

@@ -11,7 +11,7 @@ import time
 
 from gi.repository import Gio, GLib, GLibUnix
 import sonora
-from sonora_ipc import encode
+from sonora_ipc import NOT_RUNNING, encode
 from sonora_wave import Wave
 
 BUS_NAME = "org.mpris.MediaPlayer2.sonora"
@@ -35,10 +35,11 @@ class Client:
             return
         if self.pending and message[0] == "wave":
             return
-        if len(self.pending) > 4 * 1024 * 1024:
+        packet = encode(*message)
+        if len(self.pending) + len(packet) > 4 * 1024 * 1024:
             self.close()
             return
-        self.pending.extend(encode(*message))
+        self.pending.extend(packet)
         if not self.writer and self.flush():
             self.writer = GLibUnix.fd_add_full(0, self.sock.fileno(), GLib.IO_OUT, self.flush, None)
 
@@ -144,7 +145,7 @@ class Daemon:
         elif name == "choices" and args[1] in ("song", "playlist"):
             self.submit((client, name), args[0], sonora.choices, *args[1:])
         elif name == "play":
-            self.submit((client, name), args[0], sonora.play, sonora.Choice(*args[1]))
+            self.submit((client, name), args[0], sonora.play, sonora.Choice(**args[1]))
 
     def cancel(self, key):
         job = self.jobs.pop(key, None)
@@ -218,6 +219,7 @@ class Daemon:
     def connect_bus(self):
         try:
             self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+            self.bus.connect("closed", self.changed)
         except GLib.Error:
             return
         for sender, interface, member, path, arg in [
@@ -250,7 +252,9 @@ class Daemon:
             self.lyric_timer = GLib.timeout_add(350, self.load_lyrics) if meta else 0
         # Signals trigger immediate updates. This timer corrects position drift
         # and recovers from players that omit PropertiesChanged or Seeked.
-        self.refresh_timer = GLib.timeout_add(2000 if self.playing else 5000, self.refresh)
+        self.refresh_timer = 0
+        if note != NOT_RUNNING:
+            self.refresh_timer = GLib.timeout_add(2000 if self.playing else 5000, self.refresh)
 
     def run(self):
         try:

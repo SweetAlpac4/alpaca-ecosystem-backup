@@ -103,11 +103,17 @@ class Wave:
 
         if self._window is None:
             self._window = np.hanning(FRAMES)[:, None] / (32768 * FRAMES / 2)
+            self._input = np.empty((FRAMES, 2))
+            self._magnitudes = np.empty((FRAMES // 2 + 1, 2))
+            self._cumulative = np.empty(FRAMES // 2 + 1)
         # Sum power from both channels so out-of-phase stereo stays visible.
         frames = np.frombuffer(self._pending, dtype="<i2", count=FRAMES * 2).reshape(-1, 2)
-        fft = np.fft.rfft(frames * self._window, axis=0)
-        power = np.sum(np.abs(fft) ** 2, axis=1)
-        cumulative = np.cumsum(power)
+        np.multiply(frames, self._window, out=self._input)
+        fft = np.fft.rfft(self._input, axis=0)
+        mags = np.abs(fft, out=self._magnitudes)
+        np.square(mags, out=mags)
+        cumulative = np.add(mags[:, 0], mags[:, 1], out=self._cumulative)
+        np.cumsum(cumulative, out=cumulative)
         dt = min(0.2, now - self._last_frame)
         self._last_frame = now
         for old in self._bands.keys() - widths:

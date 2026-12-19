@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 import os
 import signal
-import sqlite3
 import time
 import subprocess
 
@@ -85,6 +84,7 @@ def _letter_spaced(text):
 
 
 def _cached_lines(track_id):
+    import sqlite3
     cache = Path.home() / ".var/app" / APP_ID / "cache/sonora/cache.sqlite"
     try:
         with closing(sqlite3.connect(cache.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:

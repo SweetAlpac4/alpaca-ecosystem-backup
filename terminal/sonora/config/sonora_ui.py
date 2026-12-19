@@ -2,6 +2,7 @@
 
 import bisect
 import curses
+from functools import lru_cache
 import os
 from pathlib import Path
 import secrets
@@ -25,6 +26,12 @@ def clean(text):
 
 
 def clip(text, width):
+    if isinstance(text, str) and len(text) <= 512:
+        return _short_clip(text, width)
+    return _clip(text, width)
+
+
+def _clip(text, width):
     if width < 1:
         return ""
     text = clean(text)
@@ -36,6 +43,9 @@ def clip(text, width):
         if used >= width:
             return text[:index].rstrip() + "…"
     return text
+
+
+_short_clip = lru_cache(maxsize=128)(_clip)
 
 
 def wrap(text, width, limit):
@@ -102,6 +112,7 @@ class View:
         self.screen = screen
         self.cover = Cover()
         self.tabby = Tabby()
+        self.offline_key = None
         self.rose = curses.A_BOLD
         self.muted = curses.A_DIM
         self.accent = curses.A_BOLD
@@ -156,6 +167,15 @@ class View:
         self.left = 2 if cols >= 36 else 1
         self.right = cols - self.left
         self.width = self.right - self.left
+        key = None
+        if not app.online and not app.mode and not app.notice and not app.jobs:
+            key = (self.height, cols, app.status_note)
+            if key == self.offline_key:
+                if self.tabby.animate and not self.small:
+                    self.offline(self.offline_top, app.status_note, incremental=True)
+                    self.screen.refresh()
+                return
+        self.offline_key = key
         self.hits = []
         self.art = None
         self.screen.erase()
@@ -210,6 +230,7 @@ class View:
         roomy = self.height >= 23
         top = self.heading(app)
         if not app.online:
+            self.offline_top = top
             self.offline(top, app.status_note)
             return
         footer = self.height - (4 if roomy else 3)
@@ -232,14 +253,16 @@ class View:
             self.shortcuts(footer + int(roomy), [("/", "Cari", "/"), ("p", "Playlist", "p")])
             self.shortcuts(self.height - 2, [("o", "Buka", "o"), ("q", "Tutup", "q")])
 
-    def offline(self, top, note):
+    def offline(self, top, note, incremental=False):
         button = self.height - (5 if self.height >= 20 else 4)
         show_note = note and (note != NOT_RUNNING or self.width < 22)
         end = button - (2 if show_note else 0)
         rows = min(18, end - top - int(self.height >= 16))
         width = min(41, self.width)
         self.tabby.draw(self.screen, top + (end - top - rows) // 2,
-                        self.left + (self.width - width) // 2, width, rows)
+                        self.left + (self.width - width) // 2, width, rows, incremental=incremental)
+        if incremental:
+            return
         if show_note:
             self.center(button - 2, note, curses.A_BOLD)
         label = "  o  Buka Sonora ↗  " if self.width >= 20 else " o Buka Sonora "
