@@ -3,7 +3,6 @@
 import os
 import subprocess
 import time
-import uuid
 from contextlib import contextmanager
 from shlex import quote
 
@@ -35,6 +34,7 @@ def _split(launcher):
 
 
 def start(launcher, auto_start):
+    import uuid
     cmd = ["tmux", "-L", f"pinfetch-{uuid.uuid4().hex}", "-f", os.devnull]
     shell = os.environ.get("SHELL", "")
     if os.path.basename(shell) == "bash" and os.path.isabs(shell) and os.access(shell, os.X_OK):

@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import time
 
+from pinfetch import children
+
 MODULES = {
     "host": "Host",
     "cpu": "CPU",
@@ -36,9 +38,9 @@ def collect(keys):
     exe = fastfetch_path()
     if exe and wanted:
         try:
-            out = subprocess.run(
+            out = children.capture(
                 [exe, "--format", "json", "-s", ":".join(wanted)],
-                capture_output=True, text=True, timeout=10,
+                text=True, timeout=10,
             ).stdout
             for item in json.loads(out or "[]"):
                 if "result" in item:

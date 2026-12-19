@@ -15,7 +15,7 @@ import time
 from contextlib import nullcontext
 from pathlib import Path
 
-from pinfetch import calico, config, ghostty, image, kitty, layout, paths
+from pinfetch import calico, children, config, ghostty, image, kitty, layout, paths
 
 LEFT = 2      # empty columns before the image
 GAP = 3       # empty columns between the image and the content
@@ -79,7 +79,9 @@ def _plan(cfg, lines, columns, rows, show_image=True, tmux=False):
 
 
 def _write(text):
-    os.write(1, text.encode("utf-8", "replace"))
+    data = text.encode("utf-8", "replace")
+    while data:
+        data = data[os.write(1, data):]
 
 
 def _log(message):
@@ -116,6 +118,7 @@ class Panel:
         self.last_size = None
         self.cat = None
         self.shown = None
+        self.text = []
 
     # --- window size -------------------------------------------------------
 
@@ -219,8 +222,9 @@ class Panel:
         if (self.in_ghostty and self.image_id and config.is_yes(self.cfg.get("cat"))
                 and any(lines) and right - x >= 2 * calico.WIDTH and size.lines >= calico.HEIGHT):
             if not self.cat:
-                self.cat = calico.Calico()
+                self.cat = calico.Calico(exclude=self.image_id)
                 _write(self.cat.upload + "\x1b[?1000h\x1b[?1006h")
+                self.cat.upload = ""
             plain = [layout.ANSI.sub("", line) for line in lines]
             self.cat.fit(x, right, plain, time.monotonic())
         elif self.cat:
@@ -228,8 +232,9 @@ class Panel:
 
         # Cache the original ANSI rows, including the empty row below the quote.
         # Movement must never rerun fastfetch or overwrite the GIF placeholders.
+        previous = self.text
         self.text = _text_rows(lines, x, end=text_end)
-        self.animate(time.monotonic(), full=True)
+        self.animate(time.monotonic(), full=True, previous=None if self.redraw_all else previous)
         if self.redraw_all and img:
             path, cols, rows = img
             self.image_visible = image.place(path, cols, rows, img_x, 0, image_id=self.image_id)
@@ -240,12 +245,22 @@ class Panel:
              f"image {f'{img[1]}x{img[2]} at column {img_x}' if img else 'no'}, "
              f"content starts at column {x}")
 
-    def animate(self, now, full=False):
+    def animate(self, now, full=False, previous=None):
         frame = self.cat.frame(now) if self.cat else None
         if not full and self.shown == frame:
             return
         rows = self.text
-        if not full and self.shown:
+        if full and previous and len(previous) == len(rows) and self.in_ghostty:
+            changed = {i for i, row in enumerate(rows) if previous[i] != row}
+            if self.shown:
+                y = self.shown[1]
+                covered = range(y, y + calico.HEIGHT)
+                if frame != self.shown or changed.intersection(covered):
+                    changed.update(covered)
+            if not changed and frame == self.shown:
+                return
+            rows = [row for i, row in enumerate(rows) if i in changed]
+        elif not full and self.shown:
             y = self.shown[1]
             rows = rows[y:y + calico.HEIGHT]
         overlay = self.cat.paint(*frame) if frame else ""
@@ -258,6 +273,7 @@ class Panel:
             image.clear(image_id)
         self.cat = None
         self.shown = None
+        self.text = []
 
     # --- main loop -----------------------------------------------------------
 
@@ -266,14 +282,18 @@ class Panel:
         # Keep it pending if the signal arrives while the previous draw runs.
         flag = "refresh_requested" if self.in_ghostty else "redraw_all"
         signal.signal(signal.SIGWINCH, lambda *_: setattr(self, flag, True))
-        signal.signal(signal.SIGTERM, lambda *_: setattr(self, "stop", True))
-        signal.signal(signal.SIGHUP, lambda *_: setattr(self, "stop", True))
+        def stop(*_):
+            self.stop = True
+            children.cancel()
+
+        signal.signal(signal.SIGTERM, stop)
+        signal.signal(signal.SIGHUP, stop)
 
         old = _quiet_terminal()
         try:
             if self.in_ghostty:
                 if ghostty.enable_images():
-                    self.image_id = 1 + secrets.randbelow(2**32 - 1)
+                    self.image_id = 1 + secrets.randbelow(2**24 - 1)
             else:
                 self.write_pid_files(kitty.ls())
             last_draw = 0.0
@@ -316,7 +336,8 @@ class Panel:
                             break
                         self.cat.mouse(data, self.shown, time.monotonic())
                 else:
-                    time.sleep(0.25)
+                    if select.select([sys.stdin], [], [], .25)[0] and not os.read(0, 1024):
+                        break
         finally:
             self.remove_pid_files()
             try:
@@ -354,7 +375,10 @@ def _quiet_terminal():
 
 
 def _restore_terminal(old):
-    _write("\x1b[?25h\x1b[?7h")
+    try:
+        _write("\x1b[?25h\x1b[?7h")
+    except OSError:
+        pass
     if old is not None:
         try:
             termios.tcsetattr(sys.stdin.fileno(), termios.TCSANOW, old)
@@ -363,7 +387,11 @@ def _restore_terminal(old):
 
 
 def run():
-    Panel().run()
+    try:
+        Panel().run()
+    except OSError:
+        if sys.stdout.isatty():
+            raise
     return 0
 
 

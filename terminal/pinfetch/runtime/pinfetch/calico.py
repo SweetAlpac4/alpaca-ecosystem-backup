@@ -101,7 +101,7 @@ def _sprite(pose, image_id):
     """Scale each pose independently so Ghostty can't sample a neighbouring frame."""
     palette = {key: bytes.fromhex(value) * 6 for key, value in COLORS.items()}
     pixels = b"".join(b"".join(palette[c] for c in row) * 6 for row in pose)
-    data = base64.b64encode(zlib.compress(pixels, 9)).decode("ascii").rstrip("=")
+    data = base64.b64encode(zlib.compress(pixels, 6)).decode("ascii").rstrip("=")
     header = f"a=T,q=2,f=32,o=z,C=1,U=1,s={WIDTH * 12},v={HEIGHT * 24},c={WIDTH},r={HEIGHT},i={image_id}"
     return f"\x1bPtmux;\x1b\x1b_G{header};{data}\x1b\x1b\\\x1b\\"
 
@@ -116,11 +116,13 @@ def _tiles(pose):
 
 
 class Calico:
-    def __init__(self):
+    def __init__(self, exclude=None):
         self.bounds = None
         self.pending = b""
         poses = [_pose(n) for n in range(12)]
         first = 1 + secrets.randbelow(0x1000000 - len(poses))
+        if exclude is not None and first <= exclude < first + len(poses):
+            first = 1 if exclude > len(poses) else len(poses) + 1
         self.image_ids = range(first, first + len(poses))
         self.upload = "".join(_sprite(pose, i) for pose, i in zip(poses, self.image_ids))
         self.tiles = [tuple(_tiles(pose)) for pose in poses]

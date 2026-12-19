@@ -14,10 +14,10 @@ The presets are written in the same format as your own boxes file, so
 import os
 import re
 import subprocess
-import textwrap
 import unicodedata
 from pathlib import Path
 
+from pinfetch import children
 from pinfetch import sysinfo
 
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)")
@@ -45,12 +45,13 @@ def cut(text, limit):
     """Shorten text to `limit` cells. Colors are dropped from lines that get cut."""
     if width(text) <= limit:
         return text
-    out = ""
-    for ch in ANSI.sub("", text):
-        if width(out + ch) > limit - 1:
-            break
-        out += ch
-    return out + "…"
+    plain = ANSI.sub("", text)
+    used = 0
+    for index, ch in enumerate(plain):
+        used += 2 if unicodedata.east_asian_width(ch) in "WF" else 1
+        if used >= limit:
+            return plain[:index] + "…"
+    return plain + "…"
 
 
 # --- presets -------------------------------------------------------------------
@@ -279,6 +280,7 @@ def _box_lines(box, info, cfg):
         elif kind == "text":
             filled = _fill(value, info, cfg)
             if box.width and width(filled) > box.width:
+                import textwrap
                 rows += textwrap.wrap(ANSI.sub("", filled), box.width) or [""]
             else:
                 rows.append(filled)
@@ -393,7 +395,7 @@ def boxes_file_text(start_from="compact"):
 
 def _run_lines(command, shell=False):
     try:
-        out = subprocess.run(command, capture_output=True, text=True, timeout=15, shell=shell,
+        out = children.capture(command, text=True, timeout=15, shell=shell,
                              env=dict(os.environ, CLICOLOR_FORCE="1")).stdout
     except (subprocess.SubprocessError, OSError) as exc:
         return [f"pinfetch: could not run the command ({exc})"]

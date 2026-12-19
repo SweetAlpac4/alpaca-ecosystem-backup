@@ -10,6 +10,8 @@ import subprocess
 import tempfile
 import time
 
+from pinfetch import children
+
 QUERY = """query {
   viewer {
     login
@@ -27,9 +29,9 @@ CACHE = Path(os.getenv("XDG_CACHE_HOME") or Path.home() / ".cache") / "pinfetch"
 
 
 def fetch():
-    response = subprocess.run(
+    response = children.capture(
         ["gh", "api", "graphql", "--hostname", "github.com", "-f", "query=" + QUERY],
-        capture_output=True, text=True, check=True, timeout=5,
+        text=True, check=True, timeout=5,
         env=dict(os.environ, GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1"),
     )
     viewer = json.loads(response.stdout)["data"]["viewer"]
@@ -60,9 +62,13 @@ def load():
             except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
                 delay = 300
             snapshot["retry"] = time.time() + delay
-            with tempfile.NamedTemporaryFile(mode="w", dir=CACHE.parent, delete=False) as temp:
-                json.dump(snapshot, temp)
-            os.replace(temp.name, CACHE)
+            temp = tempfile.NamedTemporaryFile(mode="w", dir=CACHE.parent, delete=False)
+            try:
+                with temp:
+                    json.dump(snapshot, temp)
+                os.replace(temp.name, CACHE)
+            finally:
+                Path(temp.name).unlink(missing_ok=True)
     except OSError:
         pass
     return snapshot

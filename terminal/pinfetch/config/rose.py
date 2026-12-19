@@ -11,6 +11,7 @@ from pathlib import Path
 package_dir = str(Path.home() / ".local/share/kitty-pinfetch")
 if package_dir not in sys.path:
     sys.path.insert(0, package_dir)
+from pinfetch import children
 from pinfetch import config, ghostty, layout
 
 theme_file = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ghostty/auto/theme.ghostty"
@@ -68,9 +69,9 @@ DIGITS = {
 
 def read_system():
     try:
-        result = subprocess.run(
+        result = children.capture(
             ["fastfetch", "--format", "json", "-s", "Host:OS:CPU:Uptime:Memory:Disk:Battery"],
-            capture_output=True, text=True, timeout=4, check=True,
+            text=True, timeout=4, check=True,
         )
         return {m["type"]: m["result"] for m in json.loads(result.stdout) if "result" in m}
     except (OSError, ValueError, subprocess.SubprocessError):

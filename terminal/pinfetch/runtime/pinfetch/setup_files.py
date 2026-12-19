@@ -133,6 +133,9 @@ LAUNCHER_TEXT = """#!/usr/bin/env python3
 # kitty-pinfetch launcher (made by the installer)
 import sys
 sys.path.insert(0, {data!r})
+if sys.argv[1:] == ["panel"]:
+    from pinfetch.panel import run
+    sys.exit(run())
 from pinfetch.cli import main
 sys.exit(main())
 """

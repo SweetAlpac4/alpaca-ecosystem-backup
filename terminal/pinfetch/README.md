@@ -39,3 +39,13 @@ Pinfetch hanya meminta data saat kalender tampil. Semua tab memakai cache lokal 
 ## Kalau panel belum muncul
 
 Jalankan `~/.local/bin/pinfetch doctor` di Ghostty. Cek apakah `kitten` dan `fastfetch` ada di `PATH`. Dari tab Ghostty di luar tmux, `~/.local/bin/pinfetch ghostty` memulai sesi secara manual dan memuat `ghostty.tmux.conf`.
+
+## Gambar dan siklus hidup
+
+`pinfetch image PATH` menyalin GIF, PNG, atau JPEG apa adanya. Jika memang ingin salinan kecil, `pinfetch image --shrink PATH` memakai konversi lama yang bisa mengurangi resolusi, warna, dan jumlah frame. Simpan sumber aslinya di luar folder gambar.
+
+Panel Ghostty lokal menyimpan piksel GIF hasil dekode `kitten icat` di `$XDG_CACHE_HOME/pinfetch/icat-v1` (default `~/.cache/pinfetch/icat-v1`). Kunci mencakup isi GIF, versi berkas kitten, geometri dan opsi tampilan. Frame yang identik berbagi piksel dengan waktu tayang masing-masing. Tiap panel memakai ID gambar sendiri. Cache ini berisi piksel asli yang dapat dibaca oleh pemilik akun.
+
+- Batas total 96 MiB dan maksimum 48 MiB per entri. Saat ruang kurang, entri terlama yang tidak digunakan dalam 60 detik terakhir dikeluarkan lebih dulu. Berkas sementara yang terputus dibersihkan saat akses berikutnya.
+- Jika format, ukuran, izin atau ruang cache tidak sesuai, panel memakai jalur icat biasa. SSH tetap memakai stream. Untuk menonaktifkan cache, ekspor `PINFETCH_GIF_CACHE=0` sebelum memulai sesi baru. Setelah semua panel tutup, folder `icat-v1` aman dihapus.
+- Kucing berjalan dalam loop panel. Saat PTY ditutup, panel menghentikan grup proses perintah konten yang sedang aktif. Hindari perintah kustom yang sengaja membuat layanan terpisah dengan `setsid`.
