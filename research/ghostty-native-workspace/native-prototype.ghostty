@@ -1,0 +1,17 @@
+# Isolated Ghostty GTK 1.4 prototype. Copy to a disposable XDG_CONFIG_HOME only.
+# This does not replace the production Ghostty config.
+window-show-tab-bar = always
+keybind = ctrl+b>n=new_split:down
+keybind = chain=resize_split:up,160
+keybind = ctrl+b>s=new_split:right
+keybind = chain=resize_split:right,200
+keybind = ctrl+b>z=toggle_split_zoom
+keybind = ctrl+b>equal=equalize_splits
+keybind = ctrl+b>left=goto_split:left
+keybind = ctrl+b>right=goto_split:right
+keybind = ctrl+b>up=goto_split:up
+keybind = ctrl+b>down=goto_split:down
+keybind = ctrl+b>shift+left=resize_split:left,32
+keybind = ctrl+b>shift+right=resize_split:right,32
+keybind = ctrl+b>shift+up=resize_split:up,24
+keybind = ctrl+b>shift+down=resize_split:down,24
