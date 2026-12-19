@@ -1,4 +1,6 @@
-# Panel Sonora
+<p align="center"><img src="desktop/alpacasonora.png" width="170" alt="Kucing oren tertidur di atas radio kaset merah muda"></p>
+
+<h1 align="center">Sonora</h1>
 
 Pilih sumber sesuai musik yang ingin kamu putar. Panel berbagi satu daemon lewat soket Unix di direktori runtime pengguna.
 
@@ -6,7 +8,9 @@ Pilih sumber sesuai musik yang ingin kamu putar. Panel berbagi satu daemon lewat
 | --- | --- | --- |
 | Berkas di satu folder | `spotify-panel --local ~/Music` lalu Spasi | GStreamer di daemon panel. Bisa berjalan tanpa X11, Wayland atau Flatpak. |
 | Berkas lokal, lanjutkan setelah panel terakhir ditutup | `spotify-panel --local ~/Music --keep-playing` | Antrean berjalan sampai selesai. Buka `spotify-panel` untuk mengendalikan lagi. |
-| Spotify | `spotify-panel` | Panel mengikuti Sonora desktop melalui MPRIS dan CLI. Tekan `o` untuk membuka aplikasinya secara eksplisit. |
+| Spotify dengan pairing Flatpak | `spotify-panel --spotify-sonora` | Soloist, tanpa GUI. Tutup Sonora lewat Quit dahulu. |
+| Spotify dengan pairing terpisah | `spotify-panel --spotify` | Soloist mandiri. |
+| Spotify desktop | `spotify-panel` | Panel mengikuti Sonora desktop melalui MPRIS dan CLI. Tekan `o` untuk membuka aplikasinya secara eksplisit. |
 
 ## Instalasi dan pembaruan
 
@@ -20,6 +24,8 @@ Jika kedua modul sudah terpasang, jeda pemutaran lokal, tutup semua panel musik 
 
 [Arsitektur, pengukuran dan rollback](../../docs/terminal-performance.md)
 
+Ikon kucing dan radio untuk pengontrol media GNOME berasal dari `alpacasonora.desktop` dan `alpacasonora.png` di direktori data pengguna. Identitas MPRIS ini dipakai untuk Spotify headless dan musik lokal. Jika masih terlihat ikon lama setelah pembaruan, tutup semua panel, hentikan pemutaran yang ditinggalkan berjalan dan buka kembali panel. Konfigurasi ekstensi GNOME tidak perlu diubah.
+
 ## Musik lokal tanpa GUI
 
 Pilih folder berisi WAV, FLAC, Ogg, Opus, MP3, M4A atau AAC. Dukungan dekode mengikuti plugin GStreamer. Folder dibaca satu tingkat saat sesi dimulai dengan batas 4.096 lagu dan playlist. `/` mencari nama berkas. Tekan Enter tanpa kata kunci untuk melihat antrean berikutnya. `p` membuka playlist M3U atau M3U8 berisi nama berkas di folder yang sama. Jalur di luar folder, symlink dan URL jaringan diabaikan.
@@ -27,6 +33,64 @@ Pilih folder berisi WAV, FLAC, Ogg, Opus, MP3, M4A atau AAC. Dukungan dekode men
 Untuk `lagu.flac`, simpan `lagu.lrc` atau `lagu.txt` di sampingnya. Sampul bisa berupa `lagu.jpg`, `cover.png` atau `folder.jpg` (JPG, JPEG dan PNG). Berkas lirik dan playlist dibatasi 256 KiB per berkas dan 4.096 baris lirik atau entri audio. Daftar ini hanya dibaca. Antrean lokal berada di RAM selama sesi.
 
 Semua panel mengikuti satu sumber. Tutup Sonora desktop sebelum memakai mode lokal. Jika desktop mengambil nama MPRIS Sonora, daemon menghentikan mesin lokal dan mengikuti desktop. Jeda dulu sebelum menekan `o` untuk beralih. Untuk mengganti folder, jeda dan tutup semua panel selama dua detik. Opsi `--keep-playing` berlaku untuk sesi lokal bersama. Jika tidak dipilih, daemon berhenti sekitar 1,2 detik setelah panel terakhir tutup. Menutup satu panel tidak menghentikan panel lain.
+
+## Spotify tanpa GUI
+
+Mode ini masih eksperimental. [Hasil uji akun aktif dan batas fitur](../../docs/sonora-spotify.md) · [Persyaratan Ubuntu](../../REQUIREMENTS.md#sonora)
+
+### Memakai pairing Soloist dari Sonora Flatpak
+
+Jika Soloist sudah dipasangkan lewat Sonora 0.55.0, gunakan **Quit** dari tray untuk menutup aplikasi sepenuhnya. Menutup jendela saja dapat meninggalkan aplikasi di tray. Tutup seluruh panel musik selama dua detik bila baru memperbarui kode daemon. Dari akar repo gunakan perintah berikut.
+
+```sh
+./restore.py --only sonora --runtime-only
+spotify-panel --spotify-sonora
+```
+
+Tekan Spasi untuk mengaktifkan pemutar di komputer ini. Musik dapat berpindah dari perangkat Spotify lain. Untuk memilih lagu tertentu, tekan `/`, tempel URI seperti `spotify:track:…` atau tautan `https://open.spotify.com/track/…`, lalu Enter dua kali. Tautan album, artis dan playlist juga diterima. Tekan panah atas atau bawah untuk memilih dari antrean yang tampil setelah menekan `/`.
+
+Opsi ini menggunakan executable Soloist dari Flatpak di host dan folder pairing akun Spotify utama. Soloist membaca sesi sendiri. Aplikasi desktop tidak perlu berjalan. Gunakan mode ini hanya jika kamu memercayai instalasi tersebut dan mengizinkan Soloist memperbarui sesinya. Untuk beralih ke desktop, jeda lagu lalu tekan `o`. Hindari membuka dua pemutar bersamaan.
+
+### Pairing terpisah tanpa Flatpak
+
+Unduh binary Linux dari [Spotify Soloist](https://developer.spotify.com/personal/documentation/soloist), ekstrak, lalu pasang sebagai `~/.local/bin/soloist`. Versi yang diuji 2.0.0.40. Build Spotify kedaluwarsa setelah 90 hari. Perbarui binary dari sumber resmi. Jangan membagikan arsip, key atau folder pairing.
+
+Siapkan API key sendiri dari [dashboard Spotify](https://developer.spotify.com/dashboard/soloist). Jalankan di terminal pribadi. Masukkan key hanya pada prompt tersembunyi milik Soloist.
+
+```sh
+data="${XDG_DATA_HOME:-$HOME/.local/share}/alpaca-sonora/soloist"
+install -d -m 700 "$data"
+~/.local/bin/soloist setup-api-key --data-dir "$data"
+spotify-panel --spotify
+```
+
+Saat diminta, pilih **Sonora Soloist** dari aplikasi Spotify resmi pada jaringan yang sama. Setelah pairing, Soloist menyimpan sesi. Mode ini tidak memakai data, preferensi kualitas atau lirik dari Flatpak. Ketersediaan akun, kualitas dan fitur mengikuti Spotify.
+
+### Katalog dan playlist
+
+Antrean perangkat dan pemutaran URI tidak memerlukan login Web API. Untuk mencari judul dan membaca playlist pribadi, buat aplikasi Spotify Developer milik sendiri dengan redirect URI tepat `http://127.0.0.1:8989/login`. Jalankan `spotify-panel --catalog-login` di sesi desktop dengan Secret Service. Masukkan **Client ID** publik saat diminta dan selesaikan persetujuan di browser. Jangan gunakan client secret. Browser boleh ditutup setelah otorisasi. Untuk mencabut izin, hapus akses aplikasi di pengaturan akun Spotify dan entri **Alpaca Sonora catalog** di keyring.
+
+Pencarian, playlist dan penelusuran Web API diuji lewat fixture. Akses akun langsung belum diverifikasi. Endpoint dan pembatasan layanan bisa berbeda menurut aplikasi. Mode desktop lama tetap tersedia untuk katalog Sonora serta pencarian lirik baru.
+
+| Tombol dalam mode Soloist | Fungsi |
+|---|---|
+| `/` dan Enter tanpa kueri | Antrean saat perangkat aktif |
+| `/` lalu judul | Pencarian Web API. Awali kueri dengan `artist:`, `album:` atau `playlist:` untuk kategori lain. |
+| `p` | Playlist Web API |
+| `i` pada hasil | Lihat album artis, lagu album atau isi playlist jika diizinkan |
+| `u` pada hasil | Tampilkan URI Spotify |
+| `a` pada lagu | Tambahkan ke antrean saat Soloist aktif |
+| `[` dan `]` | Mundur atau maju 10 detik |
+| `-` dan `+` | Volume turun atau naik 5 poin |
+| `S` dan `R` | Acak dan siklus ulang konteks, lagu, lalu nonaktif |
+
+### Startup, pembaruan dan rollback
+
+Tambahkan `--keep-playing` untuk melanjutkan pemutaran saat panel terakhir ditutup. Buka `spotify-panel` untuk menyambung kembali. Jeda dan tutup semua panel untuk menghentikan sesi. Tombol `l`, `v`, Spasi, panah dan `q` tetap berlaku.
+
+Agar panel kanan otomatis memilih profil, buat berkas `${XDG_CONFIG_HOME:-$HOME/.config}/alpaca-sonora/profile` berisi satu baris `spotify-sonora` atau `spotify`. Tanpa berkas ini panel mengikuti sesi yang tersedia. `spotify-panel --desktop` mengabaikan pilihan default dan tetap menunggu `o` bila GUI belum berjalan. `spotify-panel --local ~/Music` memilih folder seperti sebelumnya. Saat masih ada backend aktif, semua panel berbagi sumber tersebut.
+
+Untuk kembali ke perilaku lama, hentikan sesi dan hapus hanya berkas pilihan profil tadi jika dibuat. Untuk memulihkan kode produksi, dari checkout bersih gunakan `git switch main` lalu `./restore.py --only sonora --runtime-only`. Modul tambahan yang tersisa tidak diimpor versi lama. Installer juga mencetak lokasi backup program sebelumnya. Setelah panel ditutup, cache yang bisa dibangun ulang berada di `${XDG_CACHE_HOME:-$HOME/.cache}/alpaca-sonora`. Jangan hapus direktori data Soloist atau data Sonora untuk rollback.
 
 ## Spotify lewat Sonora desktop
 

@@ -127,7 +127,14 @@ sudo apt install util-linux pipewire-bin python3-gi python3-wcwidth python3-nump
 spotify-panel --local ~/Music
 ```
 
-**Spotify** memerlukan sesi desktop dengan D-Bus dan Sonora Flatpak yang sudah login. Audit memakai versi 0.55.0. GStreamer lokal tidak diperlukan untuk jalur ini.
+**Spotify Soloist** memakai Linux, procfs, util-linux (setpriv), Soup 3, PipeWire dengan pipewire-pulse, Python GI dan [Spotify Soloist 2.x](https://developer.spotify.com/personal/documentation/soloist). Binary tidak disertakan. Untuk katalog Web API opsional, siapkan Secret Service, gir1.2-secret-1 dan browser untuk login sementara. [Pairing dan pilihan profil](terminal/sonora/#spotify-tanpa-gui).
+
+```sh
+sudo apt install util-linux pipewire-bin python3-gi python3-wcwidth python3-numpy gir1.2-soup-3.0 gir1.2-secret-1
+./restore.py --only sonora
+```
+
+**Spotify via Sonora desktop** memerlukan sesi desktop dengan D-Bus dan Sonora Flatpak yang sudah login. Audit memakai versi 0.55.0. GStreamer lokal tidak diperlukan untuk jalur ini.
 
 ```sh
 sudo apt install flatpak util-linux pipewire-bin python3-gi python3-wcwidth python3-numpy
