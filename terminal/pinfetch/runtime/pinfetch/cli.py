@@ -65,7 +65,7 @@ def cmd_image(args):
         say("Image turned off.")
         return 0
     try:
-        path, message = image.add(args.path)
+        path, message = image.add(args.path, shrink=args.shrink)
     except (FileNotFoundError, ValueError) as exc:
         say(f"Could not use this image: {exc}")
         return 1
@@ -530,7 +530,7 @@ Everyday commands:
   pinfetch ghostty         start a panel session in Ghostty (uses tmux)
   fv                       hide or show the panel (same as: pinfetch toggle)
   pinfetch setup           answer a few questions to set everything up
-  pinfetch image PATH      use another GIF/PNG/JPG ('none' for no image)
+  pinfetch image PATH      use original GIF/PNG/JPG ('none' hides it, --shrink opts into lossy import)
   pinfetch preset NAME     use a built-in layout (run 'pinfetch preset' to list them)
   pinfetch boxes           make and edit your own boxes (any info, text or command)
   pinfetch content SPEC    other content: none (image only), fastfetch:~/my.jsonc,
@@ -557,6 +557,7 @@ def build_parser():
     sub.add_parser("help")
     sub.add_parser("setup")
     p = sub.add_parser("image"); p.add_argument("path")
+    p.add_argument("--shrink", action="store_true")
     p = sub.add_parser("preset"); p.add_argument("name", nargs="?")
     p = sub.add_parser("content"); p.add_argument("spec")
     p = sub.add_parser("note"); p.add_argument("text"); p.add_argument("--title")

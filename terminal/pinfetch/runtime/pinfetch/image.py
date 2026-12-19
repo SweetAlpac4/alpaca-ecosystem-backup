@@ -100,10 +100,25 @@ def place(path, cols, rows, x, y, image_id=None):
             return False
     os.write(1, b"\x1b7")
     try:
-        result = subprocess.run(cmd + ["icat", "--stdin=no", "--scale-up", *options,
-                                      f"--place={cols}x{rows}@{x}x{y}", str(path)],
-                                stderr=subprocess.DEVNULL)
+        command = cmd + ["icat", "--stdin=no", "--scale-up", *options,
+                         f"--place={cols}x{rows}@{x}x{y}", str(path)]
+        if (image_id and image_id < 2**24 and transfer == "file"
+                and os.environ.get("PINFETCH_GHOSTTY") == "1"
+                and os.environ.get("PINFETCH_GIF_CACHE", "1") != "0"):
+            from pinfetch.gif_cache import replay
+            try:
+                data = replay(command, Path(path), image_id)
+            except (OSError, ValueError):
+                data = None
+            if data is not None:
+                remaining = memoryview(data)
+                while remaining:
+                    remaining = remaining[os.write(1, remaining):]
+                return True
+        result = subprocess.run(command, stderr=subprocess.DEVNULL, timeout=30)
         return result.returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
     finally:
         os.write(1, b"\x1b8")
 
@@ -119,8 +134,8 @@ def clear(image_id=None):
         subprocess.run(cmd + ["icat", "--stdin=no", "--clear"], stderr=subprocess.DEVNULL)
 
 
-def add(source):
-    """Copy an image into ~/.config/pinfetch/images, making it smaller if needed.
+def add(source, *, shrink=False):
+    """Copy an image into ~/.config/pinfetch/images, preserving the original by default.
 
     Returns (new_path, message).
     """
@@ -137,7 +152,7 @@ def add(source):
 
     w, h = pixel_size(source)
     big = max(w, h) > MAX_PIXELS or source.stat().st_size > BIG_FILE
-    if big:
+    if big and shrink:
         done, note = _shrink(source, target)
         if done:
             before = source.stat().st_size / 1024 ** 2
