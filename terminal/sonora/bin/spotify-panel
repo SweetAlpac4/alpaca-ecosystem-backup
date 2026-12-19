@@ -22,6 +22,8 @@ from sonora_ui import View
 
 CONTROLS = {" ": "PlayPause", "n": "Next", "b": "Previous",
             curses.KEY_RIGHT: "Next", curses.KEY_LEFT: "Previous"}
+SPOTIFY_KEYS = {"[": "Back", "]": "Forward", "+": "Louder", "-": "Quieter",
+                "S": "Shuffle", "R": "Repeat"}
 KEYS = {"\n": "enter", "\r": "enter", curses.KEY_ENTER: "enter", "\x1b": "escape",
         "\t": "tab", curses.KEY_UP: "up", curses.KEY_DOWN: "down",
         curses.KEY_BACKSPACE: "backspace", "\x7f": "backspace", "\b": "backspace"}
@@ -173,6 +175,10 @@ class Panel:
                 self.query = ""
             elif isinstance(key, str) and len(key) == 1 and key.isprintable() and len(self.query) < 200:
                 self.query += key
+        elif key == "u" and self.items and spotify:
+            self.notify(self.items[self.index].link)
+        elif key == "a" and self.items:
+            self.send("spotify-control", "Add", self.items[self.index].link)
         elif key == "enter" and self.items and "play" not in self.jobs:
             self.submit("play", vars(self.items[self.index]))
         elif key == "o":
@@ -200,6 +206,8 @@ class Panel:
         elif key in ("up", "down") and self.lines and not self.starts:
             step = 1 if key == "down" else -1
             self.line_index = max(0, min(len(self.lines) - 1, self.line_index + step))
+        elif key in SPOTIFY_KEYS and self.online:
+            self.send("spotify-control", SPOTIFY_KEYS[key])
         elif key in CONTROLS and self.online:
             self.send("control", CONTROLS[key])
 
@@ -226,6 +234,8 @@ class Panel:
                     self.buffer = bytearray()
                     if local_dir:
                         self.send("local", local_dir, keep_playing)
+                    elif spotify:
+                        self.send("spotify", spotify == "sonora", keep_playing)
                 except OSError:
                     self.reconnect_at = now + 1
             if now >= self.notice_until:
@@ -289,6 +299,16 @@ def main(screen):
         panel.close()
 
 
+def default_profile():
+    base = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
+    try:
+        with (base / "alpaca-sonora/profile").open() as source:
+            return {"spotify": "private", "spotify-sonora": "sonora"}.get(source.read(32).strip())
+    except (OSError, UnicodeError):
+        return None
+
+
+spotify = None
 local_dir = None
 keep_playing = False
 
@@ -296,16 +316,27 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         import argparse
         parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument("--local", type=Path, metavar="FOLDER", help="Putar audio lokal tanpa GUI")
-        parser.add_argument("--keep-playing", action="store_true", help="Lanjutkan antrean lokal setelah q")
+        source = parser.add_mutually_exclusive_group()
+        source.add_argument("--spotify", action="store_const", const="private", dest="spotify",
+                            help="Spotify Soloist dengan pairing terpisah")
+        source.add_argument("--spotify-sonora", action="store_const", const="sonora", dest="spotify",
+                            help="Soloist dengan pairing Sonora Flatpak yang sudah ditutup")
+        source.add_argument("--desktop", action="store_true", help="Ikuti desktop, buka dengan tombol o")
+        source.add_argument("--local", type=Path, metavar="FOLDER", help="Putar audio lokal tanpa GUI")
+        parser.add_argument("--keep-playing", action="store_true", help="Lanjutkan pemutaran setelah q")
         opts = parser.parse_args()
-        if opts.keep_playing and not opts.local:
-            parser.error("--keep-playing memerlukan --local")
+        spotify = opts.spotify
+        if not (opts.local or opts.desktop or spotify):
+            spotify = default_profile()
+        if opts.keep_playing and not (opts.local or spotify):
+            parser.error("--keep-playing memerlukan --local atau mode Spotify")
         if opts.local:
             if not opts.local.is_dir():
                 parser.error("Folder musik tidak ditemukan")
             local_dir = str(opts.local.resolve())
-            keep_playing = opts.keep_playing
+        keep_playing = opts.keep_playing
+    else:
+        spotify = default_profile()
     locale.setlocale(locale.LC_ALL, "")
     for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, signal.default_int_handler)

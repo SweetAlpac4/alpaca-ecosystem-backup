@@ -11,7 +11,7 @@ FRAMES = 2048
 FRAME_BYTES = 4  # signed 16-bit stereo
 
 
-def _sonora_serial(local=False):
+def _sonora_serial(local=False, spotify_pid=None):
     result = subprocess.run(["pw-dump", "-N"], stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, timeout=2, check=True)
     for node in json.loads(result.stdout):
@@ -28,6 +28,8 @@ def _sonora_serial(local=False):
         matches = soloist or binary == "sonora" or app == "sonora" or name == "sonora"
         if local:
             matches = app == "alpaca sonora" and str(props.get("application.process.id")) == str(os.getpid())
+        if spotify_pid:
+            matches = binary == "soloist" and str(props.get("application.process.id")) == str(spotify_pid)
         if matches:
             serial = int(props.get("object.serial", 0))
             if serial > 0:
@@ -38,6 +40,7 @@ def _sonora_serial(local=False):
 class Wave:
     def __init__(self):
         self.local = False
+        self.spotify_pid = None
         self._switch_until = 0
         self._executor = ThreadPoolExecutor(max_workers=1)
         self._lookup = None
@@ -75,7 +78,7 @@ class Wave:
 
     def _connect(self, now):
         if self._lookup is None:
-            self._lookup = self._executor.submit(_sonora_serial, self.local)
+            self._lookup = self._executor.submit(_sonora_serial, self.local, self.spotify_pid)
         if not self._lookup.done():
             return
         serial = self._lookup.result()
@@ -87,8 +90,9 @@ class Wave:
         # Fail closed if Sonora disappears between discovery and linking.
         props = {"node.dont-fallback": True, "node.dont-reconnect": True,
                  "node.dont-move": True, "node.passive": True}
+        guard = ["/usr/bin/setpriv", "--pdeathsig", "TERM"] if self.spotify_pid else []
         self._reader = subprocess.Popen(
-            ["pw-record", "--target", str(serial), "--properties", json.dumps(props),
+            [*guard, "pw-record", "--target", str(serial), "--properties", json.dumps(props),
              "--raw", "--format", "s16", "--rate", str(RATE), "--channels", "2",
              "--latency", "40ms", "-"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,

@@ -1,0 +1,190 @@
+"""No live credentials, provider traffic or audio changes are needed for this suite."""
+import json
+import os
+from pathlib import Path
+import runpy
+import socket
+import sqlite3
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1] / "terminal/sonora"
+sys.path.insert(0, str(ROOT / "config"))
+try:
+    import sonora_soloist as solo
+    import sonora_catalog as catalog
+except (ImportError, ValueError) as error:
+    raise unittest.SkipTest("Requires PyGObject with Soup 3") from error
+
+TRACK = "spotify:track:" + "A"*22
+ALBUM = "spotify:album:" + "B"*22
+PLAYLIST = "spotify:playlist:" + "C"*22
+ARTIST = "spotify:artist:" + "D"*22
+
+
+def item():
+    return dict(uri=TRACK, decorations=dict(
+        identity=dict(name="Test"), playback=dict(duration_ms=180000),
+        creators=[dict(entity=dict(decorations=dict(identity=dict(name="Artist"))))],
+        parent=dict(entity=dict(decorations=dict(identity=dict(name="Record")))),
+        visual_identity=dict(cover=[dict(size=size, url="https://i.scdn.co/image/"+size)
+                                    for size in ("default", "xlarge", "small")])))
+
+
+class Soloist(unittest.TestCase):
+    def setUp(self):
+        p = self.player = solo.Player.__new__(solo.Player)
+        p.status, p.position, p.meta, p.upcoming = "Stopped", 0, {}, []
+        p.stamp, p.volume = 0, 42
+        p.active = p.logged_in = p.resume = False
+        p.changed, p.send, p.notice, p.set_cover = Mock(), Mock(), Mock(), Mock()
+        p.event(dict(type="auth_state", logged_in=True, is_active=False))
+
+    def test_ignore_remote_device(self):
+        p = self.player
+        p.event(dict(type="playback_state", item=item(), is_active=False, status="playing"))
+        self.assertFalse(p.snapshot()["Metadata"])
+        self.assertEqual(p.status, "Stopped")
+        with self.assertRaises(RuntimeError):
+            p.control("Next")
+        p.control("PlayPause")
+        p.send.assert_called_once_with("activate")
+        p.event(dict(type="device_changed", is_active=True))
+        p.send.assert_called_with("play")
+        p.event(dict(type="playback_changed", status="playing"))
+        self.assertEqual(p.status, "Playing")
+        p.event(dict(type="device_changed", is_active=False))
+        self.assertEqual(p.status, "Stopped")
+
+    def test_local_events_and_controls(self):
+        p = self.player
+        p.event(dict(type="playback_state", item=item(), is_active=True, status="paused",
+                     position=dict(position_ms=3000), options=dict(repeat="off", shuffle=False)))
+        self.assertEqual(p.snapshot()["Position"], 3000000)
+        self.assertEqual(p.meta["xesam:artist"], ["Artist"])
+        self.assertEqual(p.meta["xesam:album"], "Record")
+        p.set_cover.assert_called_with("https://i.scdn.co/image/xlarge")
+        for action, cmd, args in (("PlayPause", "play", {}), ("Pause", "pause", {}),
+                                 ("Next", "skip_next", {}), ("Previous", "skip_prev", {}),
+                                 ("Back", "seek", {"position_ms": 0}),
+                                 ("Forward", "seek", {"position_ms": 13000}),
+                                 ("Louder", "set_volume", {"volume": 47}),
+                                 ("Quieter", "set_volume", {"volume": 37}),
+                                 ("Shuffle", "set_shuffle", {"enabled": True}),
+                                 ("Repeat", "set_repeat_context", {"enabled": True})):
+            p.control(action)
+            p.send.assert_called_with(cmd, **args)
+        p.event(dict(type="queue_changed", upcoming=[dict(item=item())]*150))
+        self.assertEqual(len(p.choices("song", "")), 100)
+        p.play(p.choices("song", "")[0].link)
+        p.send.assert_called_with("play", uri=TRACK)
+        with self.assertRaises(RuntimeError):
+            p.play("file:///etc/hosts")
+
+    def test_links_and_image_host(self):
+        self.assertEqual(solo.uri("https://open.spotify.com/track/"+"A"*22+"?si=ignored"), TRACK)
+        self.assertIsNone(solo.uri("https://invalid.example/track/"+"A"*22))
+        self.assertIsNone(solo.uri("spotify:track:incomplete"))
+        bad = item()
+        bad["decorations"]["visual_identity"]["cover"] = [
+            dict(size="large", url="https://i.scdn.co.evil.invalid/image/X")]
+        self.assertIsNone(solo.metadata(bad)[1])
+
+    def test_ws_listener_must_belong_to_child(self):
+        with socket.socket() as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen()
+            port = server.getsockname()[1]
+            self.assertTrue(solo.owns_listener(os.getpid(), port))
+            self.assertFalse(solo.owns_listener(os.getppid(), port))
+
+    def test_profile_protection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            path = solo.private(home/"data")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+            (home/"alias").symlink_to(path)
+            with self.assertRaises(RuntimeError):
+                solo.private(home/"alias")
+            path.chmod(0o755)
+            with self.assertRaises(RuntimeError):
+                solo.private(path)
+
+    def test_private_profile_does_not_use_desktop_lyrics(self):
+        self.player.shared = False
+        with patch.object(catalog, "cached_lyrics") as lookup:
+            self.assertEqual(self.player.lyrics(TRACK)["lines"], [])
+            lookup.assert_not_called()
+
+    def test_cached_lyrics_timing_and_romanization(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(catalog, "FLATPAK", Path(tmp)):
+            path = Path(tmp)/"cache/sonora/cache.sqlite"
+            path.parent.mkdir(parents=True)
+            row = dict(start=dict(secs=1, nanos=240000000), text="Original",
+                       romanized=dict(text="Test"))
+            data = dict(hits=[dict(lyrics=dict(Synced=dict(lines=[row])))])
+            db = sqlite3.connect(path)
+            db.execute("CREATE TABLE lyrics (key TEXT, value TEXT)")
+            db.execute("INSERT INTO lyrics VALUES (?, ?)", ("spotify:"+"A"*22+":lyrics", json.dumps(data)))
+            db.commit()
+            db.close()
+            before = path.read_bytes()
+            self.assertEqual(catalog.cached_lyrics(TRACK)["lines"], [dict(text="Test", start_ms=1240)])
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_keep_playing_cli(self):
+        import curses
+        with patch.object(sys, "path", sys.path.copy()), patch.object(curses, "wrapper"), \
+                patch("signal.signal"), patch.object(
+                sys, "argv", ["spotify-panel", "--spotify-sonora", "--keep-playing"]):
+            state = runpy.run_path(str(ROOT/"bin/spotify-panel"), run_name="__main__")
+            self.assertEqual(state["spotify"], "sonora")
+            self.assertTrue(state["keep_playing"])
+
+    def test_spectrum_filters_process_id(self):
+        from sonora_wave import _sonora_serial
+        nodes = [dict(type="PipeWire:Interface:Node", info=dict(state="running", props={
+            "media.class": "Stream/Output/Audio", "application.process.binary": "soloist",
+            "application.process.id": str(pid), "object.serial": pid+100})) for pid in (1, 2)]
+        with patch("sonora_wave.subprocess.run", return_value=Mock(stdout=json.dumps(nodes))):
+            self.assertEqual(_sonora_serial(spotify_pid=2), 102)
+            self.assertIsNone(_sonora_serial(spotify_pid=3))
+
+
+class Lifecycle(unittest.TestCase):
+    def test_reuse_live_shared_player(self):
+        from sonora_daemon import Daemon
+        daemon = Mock(backend=Mock(shared=True, keep=False))
+        player = daemon.backend
+        with patch.object(solo, "Player") as launch:
+            Daemon.start_spotify(daemon, Mock(), True, True)
+            self.assertTrue(player.keep)
+            self.assertIs(daemon.backend, player)
+            launch.assert_not_called()
+
+    def test_dont_start_when_desktop_is_online(self):
+        from sonora_daemon import Daemon
+        daemon = Mock(backend=None, snapshot=("status", True))
+        client = Mock()
+        with patch.object(solo, "Player") as launch:
+            Daemon.start_spotify(daemon, client, True, False)
+            launch.assert_not_called()
+            client.send.assert_called_once()
+
+    def test_profile_is_opt_in_and_local_wins(self):
+        import curses
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp), \
+                patch.object(sys, "path", sys.path.copy()), patch.object(curses, "wrapper"), \
+                patch("signal.signal"):
+            def launch(*args):
+                with patch.object(sys, "argv", ["spotify-panel", *args]):
+                    return runpy.run_path(str(ROOT/"bin/spotify-panel"), run_name="__main__")
+            self.assertIsNone(launch()["spotify"])
+            profile = Path(tmp)/"alpaca-sonora/profile"
+            profile.parent.mkdir()
+            profile.write_text("spotify-sonora\n")
+            self.assertEqual(launch()["spotify"], "sonora")
+            self.assertIsNone(launch("--desktop")["spotify"])
+            self.assertIsNone(launch("--local", tmp)["spotify"])

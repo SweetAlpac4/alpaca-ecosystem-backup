@@ -1,0 +1,345 @@
+"""Official Spotify Soloist 2.x. The player alone owns Spotify credentials and audio."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import time
+
+import gi
+gi.require_version("Soup", "3.0")
+from gi.repository import Gio, GLib, Soup
+
+import sonora
+
+FLATPAK = Path.home() / ".var/app" / sonora.APP_ID
+ROOT = FLATPAK / "data/sonora"
+URI = re.compile(r"spotify:(track|album|artist|playlist):([A-Za-z0-9]{22})")
+LINK = re.compile(r"https://open\.spotify\.com/(?:intl-[a-z]+/)?(track|album|artist|playlist)/([A-Za-z0-9]{22})(?:\?[^ ]*)?")
+IMAGE = re.compile(r"https://i\.scdn\.co/image/[A-Za-z0-9]+")
+SIZES = ("small", "default", "large", "xlarge")
+DEVICE = "Sonora Soloist"
+
+
+def profile(shared):
+    if shared:
+        return ROOT / "soloist/soloist", ROOT / "accounts/spotify/soloist/data"
+    data = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share")
+    return Path.home() / ".local/bin/soloist", data / "alpaca-sonora/soloist"
+
+
+def private(path, create=True):
+    if create:
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    st = path.lstat()
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise RuntimeError("Direktori Soloist harus privat (0700)")
+    return path
+
+
+def owns_listener(pid, port):
+    """Never trust a leftover discovery file to identify a playback process."""
+    address = f"0100007F:{port:04X}"
+    proc = Path("/proc") / str(pid)
+    try:
+        sockets = set()
+        for fd in (proc / "fd").iterdir():
+            try:
+                sockets.add(os.readlink(fd))
+            except FileNotFoundError:
+                continue
+        with (proc / "net/tcp").open() as table:
+            for line in table:
+                fields = line.split()
+                if fields[1] == address and fields[3] == "0A" and f"socket:[{fields[9]}]" in sockets:
+                    return True
+    except (OSError, IndexError):
+        pass
+    return False
+
+
+def uri(text):
+    match = LINK.fullmatch(text)
+    if match:
+        return "spotify:" + ":".join(match.groups())
+    return text if URI.fullmatch(text) else None
+
+
+def name(item):
+    return item.get("decorations", {}).get("identity", {}).get("name", "")
+
+
+def metadata(item):
+    link = item.get("uri", "")
+    if not URI.fullmatch(link):
+        return {}, None
+    details = item.get("decorations", {})
+    album = details.get("parent", {}).get("entity", {})
+    creators = [name(c.get("entity", {})) for c in details.get("creators", [])]
+    art = details.get("visual_identity", {}).get("cover", [])
+    covers = {c.get("size"): c["url"] for c in art if IMAGE.fullmatch(c.get("url", ""))}
+    cover = next((covers[k] for k in reversed(SIZES) if k in covers), None)
+    return {"xesam:title": name(item) or link, "xesam:url": link,
+            "xesam:artist": list(filter(None, creators)), "xesam:album": name(album),
+            "mpris:trackid": "/spotify/" + link.split(":")[-1],
+            "mpris:length": int(details.get("playback", {}).get("duration_ms", 0))*1000}, cover
+
+
+class Player:
+    spotify = True
+
+    def __init__(self, shared, keep, changed, notice, failed):
+        self.shared, self.keep = shared, keep
+        self.changed, self.notice, self.failed = changed, notice, failed
+        self.closed = self.active = self.logged_in = False
+        self.status, self.note = "Stopped", "Menghubungkan Soloist…"
+        self.meta, self.options, self.upcoming = {}, {}, []
+        self.position = self.volume = 0
+        self.stamp = time.monotonic()
+        self.resume = False
+        self.ws = self.art = self.cover = self.process = self.lock = None
+        self.timer = self.watch = 0
+        self.session = Soup.Session(timeout=10)
+        self.session.set_proxy_resolver(Gio.SimpleProxyResolver.new(None, None))
+        self.cancel = Gio.Cancellable()
+        self.cache = private(Path(os.getenv("XDG_CACHE_HOME") or Path.home()/".cache") / "alpaca-sonora")
+        exe, data = profile(shared)
+        if not exe.is_file() or not data.is_dir():
+            raise RuntimeError("Soloist belum disiapkan")
+        private(data, False)
+        self.port = data / "ws.port"
+        self.previous = self.port.stat().st_mtime_ns if self.port.exists() else 0
+        try:
+            self.lock = os.open(data, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # A running Flatpak can own this profile even before MPRIS appears.
+            for path in Path("/proc").glob("[0-9]*/comm"):
+                try:
+                    if path.stat().st_uid == os.getuid() and path.read_text().strip() in ("soloist", "sonora"):
+                        raise RuntimeError("Tutup Sonora dan Soloist dahulu")
+                except OSError:
+                    continue
+            # One owner, one image, even following an unclean shutdown.
+            for image in self.cache.glob("*.cover"):
+                if image.stem.isalnum():
+                    image.unlink(missing_ok=True)
+            env = dict(os.environ, PIPEWIRE_REMOTE="sonora-soloist-uses-pulseaudio")
+            for key in ("DISPLAY", "WAYLAND_DISPLAY", "SOLOIST_API_KEY"):
+                env.pop(key, None)
+            self.process = subprocess.Popen(
+                ["/usr/bin/setpriv", "--pdeathsig", "TERM", str(exe), "--data-dir", str(data),
+                 "--cache-dir", str(self.cache/"audio"), "--cache-size", "512",
+                 "--device-name", DEVICE, "--ws", "127.0.0.1:0"],
+                start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, env=env)
+            self.watch = GLib.child_watch_add(GLib.PRIORITY_DEFAULT, self.process.pid, self.exited)
+            self.timer = GLib.timeout_add(50, self.discover)
+        except BaseException:
+            self.close()
+            raise
+
+    def exited(self, pid, status):
+        self.watch = 0
+        self.process.returncode = os.waitstatus_to_exitcode(status)
+        self.failed("Perbarui Soloist" if self.process.returncode == 10 else "Soloist berhenti")
+
+    def discover(self):
+        if time.monotonic() - self.stamp > 12:
+            self.timer = 0
+            self.failed("Soloist tidak merespons")
+            return False
+        try:
+            if self.port.lstat().st_mtime_ns == self.previous or self.port.is_symlink():
+                return True
+            port = int(self.port.read_text())
+            if not 1 <= port <= 65535 or not owns_listener(self.process.pid, port):
+                return True
+        except (OSError, ValueError):
+            return True
+        self.timer = 0
+        msg = Soup.Message.new("GET", f"ws://127.0.0.1:{port}/")
+        msg.add_flags(Soup.MessageFlags.NO_REDIRECT)
+        self.session.websocket_connect_async(msg, None, None, GLib.PRIORITY_DEFAULT,
+                                             self.cancel, self.connected)
+        return False
+
+    def connected(self, session, result):
+        if self.closed:
+            return
+        try:
+            self.ws = session.websocket_connect_finish(result)
+        except GLib.Error:
+            self.failed("WebSocket Soloist gagal")
+            return
+        self.ws.set_max_incoming_payload_size(2 << 20)
+        self.ws.connect("message", self.message)
+        self.ws.connect("closed", lambda *_: None if self.closed else self.failed("Soloist terputus"))
+
+    def send(self, command, **params):
+        if not self.ws or not self.logged_in or self.ws.get_state() != Soup.WebsocketState.OPEN:
+            raise RuntimeError("Soloist belum tersambung")
+        self.ws.send_text(json.dumps(dict(type="command", command=command, **params)))
+
+    def message(self, ws, kind, data):
+        if self.closed:
+            return
+        try:
+            self.event(json.loads(data.get_data()))
+        except (ValueError, TypeError, AttributeError, KeyError, RuntimeError, OverflowError):
+            self.notice("Respons Soloist tidak didukung")
+
+    def event(self, msg):
+        kind = msg["type"]
+        if kind == "error":
+            self.resume = False
+            self.notice("Perintah ditolak Soloist")
+            return
+        if kind == "auth_state":
+            self.logged_in = msg.get("logged_in") is True
+            self.note = "Spasi untuk putar atau / untuk URI" if self.logged_in else "Pilih Sonora Soloist di Spotify"
+        if kind in ("auth_state", "device_changed", "playback_state"):
+            was_active = self.active
+            self.active = self.logged_in and msg.get("is_active", self.active) is True
+            if not self.active:
+                self.meta, self.upcoming, self.status = {}, [], "Stopped"
+                self.position = 0
+                self.set_cover(None)
+            elif not was_active:
+                if kind != "playback_state":
+                    self.send("get_state")
+                self.send("get_queue", limit=100)
+                if self.resume:
+                    self.resume = False
+                    self.send("play")
+        # Inactive Soloist may report another device. Never expose it as local playback.
+        if not self.active:
+            if kind in ("auth_state", "device_changed", "playback_state"):
+                self.changed()
+            return
+        if kind == "queue_changed":
+            self.upcoming = [entry["item"] for entry in msg["upcoming"][:100] if entry.get("item")]
+            return
+        if kind in ("track_changed", "playback_state"):
+            self.meta, cover = metadata(msg.get("item") or {})
+            self.set_cover(cover)
+            self.position = 0
+            self.stamp = time.monotonic()
+        if "position" in msg:
+            anchor = msg["position"] or {}
+            self.position = max(0, int(anchor.get("position_ms", 0))*1000)
+            self.stamp = time.monotonic()
+        if "status" in msg:
+            self.position = self.current()
+            self.stamp = time.monotonic()
+            self.status = {"playing": "Playing", "paused": "Paused",
+                           "buffering": "Buffering"}.get(msg["status"], "Stopped")
+        if "volume" in msg:
+            self.volume = int(msg["volume"])
+        if "options" in msg:
+            self.options = msg["options"] or {}
+        self.changed()
+
+    def set_cover(self, url):
+        if url == self.cover:
+            if self.art:
+                self.meta["mpris:artUrl"] = self.art.as_uri()
+            return
+        self.cover = url
+        if self.art:
+            try:
+                self.art.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self.art = None
+        if url:
+            from sonora_catalog import fetch_cover
+            fetch_cover(self, url)
+
+    def current(self):
+        elapsed = time.monotonic()-self.stamp if self.status == "Playing" else 0
+        return self.position + int(elapsed*1e6)
+
+    def snapshot(self):
+        return {"PlaybackStatus": self.status, "Position": self.current(), "Metadata": dict(self.meta)}
+
+    def lyrics(self, link, cancelled=None):
+        # The standalone profile never opens Flatpak storage.
+        if not self.shared:
+            return {"state": "ready", "lines": []}
+        from sonora_catalog import cached_lyrics
+        return cached_lyrics(link)
+
+    def choices(self, mode, query, cancelled=None):
+        if not query and mode == "song":
+            results = []
+            for item in self.upcoming:
+                m, _ = metadata(item)
+                if m:
+                    results.append(sonora.Choice(m["xesam:title"], ", ".join(m["xesam:artist"]), m["xesam:url"]))
+            return results
+        link = uri(query)
+        if link:
+            return [sonora.Choice(link, "Spotify", link)]
+        from sonora_catalog import choices
+        return choices(mode, query, cancelled)
+
+    def play(self, link):
+        if not URI.fullmatch(link):
+            raise RuntimeError("URI Spotify tidak valid")
+        self.resume = False
+        self.send("play", uri=link)
+
+    def control(self, cmd):
+        if not self.active:
+            if cmd not in ("PlayPause", "Play"):
+                raise RuntimeError("Soloist belum aktif")
+            self.send("activate")
+            self.resume = True
+            return
+        if cmd == "PlayPause":
+            cmd = "Pause" if self.status == "Playing" else "Play"
+        if cmd in ("Back", "Forward"):
+            pos = self.current()//1000 + (10000 if cmd == "Forward" else -10000)
+            self.send("seek", position_ms=max(0, min(pos, self.meta.get("mpris:length", 0)//1000)))
+        elif cmd in ("Louder", "Quieter"):
+            self.send("set_volume", volume=max(0, min(100, self.volume+(5 if cmd == "Louder" else -5))))
+        elif cmd == "Shuffle":
+            self.send("set_shuffle", enabled=not self.options.get("shuffle"))
+        elif cmd == "Repeat":
+            mode = self.options.get("repeat", "off")
+            # Disable the previous mode first. Both flags may be set separately.
+            if mode == "context":
+                self.send("set_repeat_context", enabled=False)
+                self.send("set_repeat_track", enabled=True)
+            else:
+                self.send("set_repeat_track", enabled=False)
+                self.send("set_repeat_context", enabled=mode == "off")
+        else:
+            self.send({"Play":"play", "Pause":"pause", "Stop":"pause",
+                       "Next":"skip_next", "Previous":"skip_prev"}[cmd])
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        self.cancel.cancel()
+        for timer in (self.timer, self.watch):
+            if timer:
+                GLib.source_remove(timer)
+        if self.ws and self.ws.get_state() == Soup.WebsocketState.OPEN:
+            self.ws.close(1000, None)
+        self.session.abort()
+        if hasattr(self, "loader"):
+            self.loader.shutdown(wait=False, cancel_futures=True)
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        if self.lock is not None:
+            os.close(self.lock)
+        self.set_cover(None)
