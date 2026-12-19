@@ -40,7 +40,7 @@ Click an image to see it at full size.
 | [![Physical RAM with the anonymous memory segment highlighted](docs/previews/ramtop-memory.png)](docs/previews/ramtop-memory.png) | [![Processes ranked by anonymous PSS with the readable PID count](docs/previews/ramtop-anonymous.png)](docs/previews/ramtop-anonymous.png) |
 | Pick a slice or its label in **RAM fisik**. [Ramtop guide](apps/ramtop/) | **Anonim** shows which processes account for the largest shares and how much remains unexplained. |
 
-**Local music without a GUI** · Run `spotify-panel --local ~/Music` and press Space. Add `--keep-playing` to finish the queue after closing the last panel. For experimental Spotify streaming without the GUI, quit Sonora and run `spotify-panel --spotify-sonora` with an existing Soloist pairing. [Account test and limits](docs/sonora-spotify.md) · [Setup and limitations](terminal/sonora/) · [Performance audit](docs/terminal-performance.md)
+**Local music without a GUI** · Run `spotify-panel --local ~/Music` and press Space. Add `--keep-playing` to finish the queue after closing the last panel. For Spotify streaming without the GUI, quit Sonora and run `spotify-panel --spotify-sonora` with an existing Soloist pairing. [Account test and limits](docs/sonora-spotify.md) · [Setup and limitations](terminal/sonora/) · [Performance audit](docs/terminal-performance.md)
 
 ### Move to a new laptop
 
@@ -202,7 +202,7 @@ Klik gambar untuk membuka versi penuh.
 | [![Diagram RAM fisik dengan segmen Anonim disorot](docs/previews/ramtop-memory.png)](docs/previews/ramtop-memory.png) | [![Peringkat proses berdasarkan PSS anonim dan jumlah PID yang terbaca](docs/previews/ramtop-anonymous.png)](docs/previews/ramtop-anonymous.png) |
 | Klik segmen atau nama kategori di **RAM fisik**. [Panduan Ramtop](apps/ramtop/#bahasa-indonesia) | **Anonim** menampilkan proses dengan kontribusi terbesar dan berapa banyak RAM yang belum bisa ditelusuri. |
 
-**Musik lokal tanpa GUI** · Jalankan `spotify-panel --local ~/Music` lalu tekan Spasi. Tambahkan `--keep-playing` agar antrean tetap diputar setelah panel terakhir ditutup. Untuk eksperimen streaming Spotify tanpa GUI, tutup Sonora dan jalankan `spotify-panel --spotify-sonora` dengan pairing Soloist yang sudah ada. [Uji akun dan batasan](docs/sonora-spotify.md) · [Panduan dan batasan](terminal/sonora/) · [Audit performa](docs/terminal-performance.md)
+**Musik lokal tanpa GUI** · Jalankan `spotify-panel --local ~/Music` lalu tekan Spasi. Tambahkan `--keep-playing` agar antrean tetap diputar setelah panel terakhir ditutup. Untuk streaming Spotify tanpa GUI, tutup Sonora dan jalankan `spotify-panel --spotify-sonora` dengan pairing Soloist yang sudah ada. [Uji akun dan batasan](docs/sonora-spotify.md) · [Panduan dan batasan](terminal/sonora/) · [Audit performa](docs/terminal-performance.md)
 
 ### Pindah laptop
 

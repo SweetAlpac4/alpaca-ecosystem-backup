@@ -36,7 +36,7 @@ Semua panel mengikuti satu sumber. Tutup Sonora desktop sebelum memakai mode lok
 
 ## Spotify tanpa GUI
 
-Mode ini masih eksperimental. [Hasil uji akun aktif dan batas fitur](../../docs/sonora-spotify.md) · [Persyaratan Ubuntu](../../REQUIREMENTS.md#sonora)
+Mode Soloist opsional sudah diuji dengan pairing Sonora Flatpak. [Hasil uji akun aktif dan batas fitur](../../docs/sonora-spotify.md) · [Persyaratan Ubuntu](../../REQUIREMENTS.md#sonora)
 
 ### Memakai pairing Soloist dari Sonora Flatpak
 
@@ -68,9 +68,20 @@ Saat diminta, pilih **Sonora Soloist** dari aplikasi Spotify resmi pada jaringan
 
 ### Katalog dan playlist
 
-Antrean perangkat dan pemutaran URI tidak memerlukan login Web API. Untuk mencari judul dan membaca playlist pribadi, buat aplikasi Spotify Developer milik sendiri dengan redirect URI tepat `http://127.0.0.1:8989/login`. Jalankan `spotify-panel --catalog-login` di sesi desktop dengan Secret Service. Masukkan **Client ID** publik saat diminta dan selesaikan persetujuan di browser. Jangan gunakan client secret. Browser boleh ditutup setelah otorisasi. Untuk mencabut izin, hapus akses aplikasi di pengaturan akun Spotify dan entri **Alpaca Sonora catalog** di keyring.
+Antrean dan pemutaran URI tetap tersedia tanpa Web API. Untuk pencarian dan playlist, gunakan salah satu perintah ini di desktop dengan Secret Service.
 
-Pencarian, playlist dan penelusuran Web API diuji lewat fixture. Akses akun langsung belum diverifikasi. Endpoint dan pembatasan layanan bisa berbeda menurut aplikasi. Mode desktop lama tetap tersedia untuk katalog Sonora serta pencarian lirik baru.
+| Aplikasi Developer | Redirect URI yang harus terdaftar | Login |
+|---|---|---|
+| Alpi’s Jukebox milik sendiri | `http://127.0.0.1:4389/callback` | `spotify-panel --catalog-login --jukebox` |
+| Aplikasi terpisah | `http://127.0.0.1:8989/login` | `spotify-panel --catalog-login` |
+
+Masukkan hanya Client ID saat diminta. Setujui akses baca di browser lalu tutup tab. Jangan jalankan skrip login portfolio bersamaan karena port callback sama. Tidak perlu menyalin token atau mengubah Vercel. Jalankan ulang perintah yang sama jika izin kedaluwarsa.
+
+Untuk keluar dari katalog di komputer ini, jeda musik, tutup semua panel hingga daemon berhenti lalu hapus hanya entri **Alpaca Sonora catalog** di keyring. Mencabut izin seluruh aplikasi di Spotify bisa memutus akses portfolio. Batas API berlaku bersama untuk satu aplikasi. Spotify dapat membatasi isi playlist menurut kepemilikan dan kolaborasi.
+
+### Lirik tanpa desktop
+
+Profil bersama mencari lirik di cache Sonora lebih dahulu. Untuk mengizinkan kedua profil Soloist mencari lirik yang belum tersedia melalui [LRCLIB](https://lrclib.net/docs), buat berkas `${XDG_CONFIG_HOME:-$HOME/.config}/alpaca-sonora/lyrics` berisi satu baris `lrclib`. Opsi ini nonaktif pada instalasi baru. Saat lagu berganti, daemon bisa mengirim judul, artis pertama, album dan durasi lewat HTTPS, termasuk ketika tampilan spektrum dipilih. Tidak ada token Spotify dalam permintaan. Tekan `l` untuk membaca. Hapus berkas pilihan tersebut untuk menonaktifkan pencarian berikutnya.
 
 | Tombol dalam mode Soloist | Fungsi |
 |---|---|
@@ -90,7 +101,7 @@ Tambahkan `--keep-playing` untuk melanjutkan pemutaran saat panel terakhir ditut
 
 Agar panel kanan otomatis memilih profil, buat berkas `${XDG_CONFIG_HOME:-$HOME/.config}/alpaca-sonora/profile` berisi satu baris `spotify-sonora` atau `spotify`. Tanpa berkas ini panel mengikuti sesi yang tersedia. `spotify-panel --desktop` mengabaikan pilihan default dan tetap menunggu `o` bila GUI belum berjalan. `spotify-panel --local ~/Music` memilih folder seperti sebelumnya. Saat masih ada backend aktif, semua panel berbagi sumber tersebut.
 
-Untuk kembali ke perilaku lama, hentikan sesi dan hapus hanya berkas pilihan profil tadi jika dibuat. Untuk memulihkan kode produksi, dari checkout bersih gunakan `git switch main` lalu `./restore.py --only sonora --runtime-only`. Modul tambahan yang tersisa tidak diimpor versi lama. Installer juga mencetak lokasi backup program sebelumnya. Setelah panel ditutup, cache yang bisa dibangun ulang berada di `${XDG_CACHE_HOME:-$HOME/.cache}/alpaca-sonora`. Jangan hapus direktori data Soloist atau data Sonora untuk rollback.
+Untuk kembali ke perilaku lama, hentikan sesi dan hapus hanya berkas pilihan profil tadi jika dibuat. Untuk memulihkan versi sebelum Soloist, jalankan `git worktree add --detach ../sonora-lama 053e9da`, kemudian `(cd ../sonora-lama && ./restore.py --only sonora --runtime-only)`. Hapus checkout sementara dengan `git worktree remove ../sonora-lama` setelah verifikasi. Modul tambahan yang tersisa tidak diimpor versi lama. Installer juga mencetak lokasi backup program sebelumnya. Setelah panel ditutup, cache yang bisa dibangun ulang berada di `${XDG_CACHE_HOME:-$HOME/.cache}/alpaca-sonora`. Jangan hapus direktori data Soloist atau data Sonora untuk rollback.
 
 ## Spotify lewat Sonora desktop
 

@@ -1,6 +1,6 @@
 # Streaming Spotify tanpa Sonora GUI
 
-**Status eksperimen di Intel N100, 19 Desember 2026.** Pemutaran lokal Spotify lewat Soloist resmi berhasil diuji dengan akun aktif dan pairing Sonora yang sudah ada. TUI bisa mengirim perintah langsung dari terminal. Pencarian Web API dan playlist pribadi masih memerlukan pengujian OAuth terpisah. [Instalasi dan pemulihan](../terminal/sonora/#spotify-tanpa-gui) · [Audit panel sebelumnya](terminal-performance.md)
+**Hasil uji di Intel N100, 19 Desember 2026.** Pemutaran lokal Spotify lewat Soloist resmi berhasil diuji dengan akun aktif dan pairing Sonora yang sudah ada. TUI bisa mengirim perintah langsung dari terminal. Katalog dan playlist sudah diuji melalui PKCE. [Perbandingan satu panel](#mana-yang-lebih-ringan-untuk-satu-panel) [Instalasi dan pemulihan](../terminal/sonora/#spotify-tanpa-gui) · [Audit panel sebelumnya](terminal-performance.md)
 
 ## Pilihan arsitektur
 
@@ -36,7 +36,7 @@ Daemon memilih satu sumber. Mode Spotify memeriksa pemilik proses yang sudah ada
 
 [Event Soloist](https://developer.spotify.com/personal/documentation/soloist/reference/websocket-api) membawa perubahan status, metadata, posisi, volume, opsi dan antrean. Perangkat yang belum aktif dapat menerima status dari perangkat lain. Panel mengabaikan status itu. Spasi mengaktifkan Soloist lalu meminta play setelah event perangkat aktif. Posisi diinterpolasi dengan jam monotonik. Penerimaan perintah saja belum membuktikan suara diputar. Uji langsung memeriksa node audio berdasarkan PID, sink keluaran dan energi spektrum.
 
-Audio tidak melewati Python. Antrean kontrol lama memakai batas 4 MiB per klien. Tampilan menyimpan hingga 100 entri antrean, 10 hasil pencarian atau 500 entri daftar Web API. Gambar asli terbesar yang dikenal dari i.scdn.co dipilih tanpa resize tambahan. Batas satu sampul 8 MiB, satu worker unduhan, tanpa redirect. Cache audio Soloist dibatasi 512 MB. Direktori cache panel mengikuti XDG_CACHE_HOME. Jalur pairing bersama membaca lirik yang telah ada di SQLite Sonora secara read-only dengan batas 1 MiB per record dan 4.096 baris. Lirik sinkron mempertahankan waktu dan romanisasi yang tersedia. Tidak ada unduhan lirik Spotify baru di API Soloist. Profil terpisah tidak mengakses SQLite Sonora.
+Audio tidak melewati Python. Antrean kontrol lama memakai batas 4 MiB per klien. Tampilan menyimpan hingga 100 entri antrean, 10 hasil pencarian atau 500 entri daftar Web API. Gambar asli terbesar yang dikenal dari i.scdn.co dipilih tanpa resize tambahan. Batas satu sampul 8 MiB, satu unduhan aktif di loop GLib, tanpa redirect. Cache audio Soloist dibatasi 512 MB. Direktori cache panel mengikuti XDG_CACHE_HOME. Jalur pairing bersama membaca lirik yang telah ada di SQLite Sonora secara read-only dengan batas 1 MiB per record dan 4.096 baris. Lirik sinkron mempertahankan waktu dan romanisasi yang tersedia. Tidak ada unduhan lirik Spotify baru di API Soloist. Profil terpisah tidak mengakses SQLite Sonora.
 
 Analisis audio menyaring node berdasarkan PID Soloist milik daemon. Satu pw-record melayani klien yang berlangganan spektrum. FFT stereo dan resolusi panel mengikuti [arsitektur sebelumnya](terminal-performance.md). Laju 16 kHz hanya untuk analisis. Audio keluaran memakai pengaturan Soloist. Tidak ada permintaan menurunkan bitrate. Kesetaraan PCM, bitrate efektif, EQ, normalisasi dan hasil pada DAC fisik belum diverifikasi.
 
@@ -51,7 +51,7 @@ Tanpa klien terakhir, jeda pembersihan 1,2 detik berlaku kecuali pengguna memili
 | Sampul, lirik dan spektrum | URI file sampul, baris lirik cache dan frame FFT nonnol di tiga putaran | Lagu yang belum dicache mungkin tanpa lirik. Pemeriksaan otomatis tidak mengukur presentasi pixel di layar fisik |
 | Antrean | Panel menampilkan daftar dari Soloist | Penambahan antrean belum diuji langsung |
 | Volume, shuffle, repeat | Bentuk perintah dan nilai batas diuji secara otomatis | Tidak mengubah setelan akun untuk menguji langsung |
-| Web API | Fixture pencarian, daftar playlist, penelusuran rilisan artis, isi album dan playlist, PKCE state dan rotasi refresh token | Pengguna belum memiliki aplikasi Spotify Developer. Alur login penuh, izin dan respons akun belum terverifikasi |
+| Web API | Fixture pencarian, daftar playlist, penelusuran rilisan artis, isi album dan playlist, PKCE state dan rotasi refresh token | Login dan baca katalog terverifikasi pada satu akun. Batas akun lain bisa berbeda |
 | Musik lokal | Uji integrasi GStreamer dengan dua panel, MPRIS, PipeWire privat, playlist dan cleanup | Tidak memakai Spotify untuk uji ini |
 | GUI | Sesi desktop yang sudah ada diukur, kemudian ditutup via menu Quit sebelum Soloist mandiri dimulai | Tidak ada klaim handoff mulus ke GUI |
 
@@ -105,7 +105,7 @@ PSS naik dari 100718 ke 115012 KiB. USS daemon pada menit 0, 5, 10, 15, 20, 25 d
 
 Setelah sesi panjang, pengambilan sampul dipindahkan dari worker Python ke sesi Soup yang sama dengan WebSocket. Pembacaan bertahap 64 KiB dapat dibatalkan saat lagu berganti. Uji otomatis memeriksa kesamaan byte PNG dan pembatalan tanpa publikasi file. Perubahan ini belum menjalani pengulangan 30 menit, sehingga tidak ada klaim telah memperbaiki seluruh pertumbuhan memori.
 
-Pada percobaan terpisah, menghentikan paksa proses Soloist milik sesi uji ketika idle menghasilkan satu pemutar pengganti yang berhasil mengeluarkan audio. Menghentikan paksa daemon saat aktif mengakhiri proses bawahannya. Panel terhubung kembali dengan satu daemon dan satu pemutar baru. Koneksi ulang tidak memaksa lagu langsung berjalan. Uji lanjut setelah q, penyambungan ulang, pause dan cleanup lulus. Tes katalog dengan akun tetap tertunda.
+Pada percobaan terpisah, menghentikan paksa proses Soloist milik sesi uji ketika idle menghasilkan satu pemutar pengganti yang berhasil mengeluarkan audio. Menghentikan paksa daemon saat aktif mengakhiri proses bawahannya. Panel terhubung kembali dengan satu daemon dan satu pemutar baru. Koneksi ulang tidak memaksa lagu langsung berjalan. Uji lanjut setelah q, penyambungan ulang, pause dan cleanup lulus. Tes katalog dengan akun dilakukan pada tahap integrasi di bawah.
 
 Ekstensi GNOME Advanced Media Controller mengambil properti DesktopEntry dari MPRIS. Pengujian GJS pada sesi nyata berhasil membaca alpacasonora, menemukan entri desktop Alpaca Sonora dan membuka ikon alpacasonora.png. Entri memakai NoDisplay agar tidak menambah peluncur menu. Ikon ini milik pemutar Alpaca, sehingga tidak mengganti ikon terminal, Spotify resmi atau Sonora Flatpak.
 
@@ -131,6 +131,44 @@ Tiga sesi per skenario, metode yang sama dengan seri awal. Versi ini memakai pem
 | Perintah ke node running, ms | — | 443 / 544 |
 
 Dibandingkan baseline desktop aktif, median PSS turun **19,1%**, USS turun **32,0%** dan CPU turun dari 15,17 ke 11,33% satu inti. PSS idle dan median waktu mulai tetap lebih tinggi. Uji melibatkan lagu, waktu dan beban yang berbeda. Ini tidak membuktikan efek tunggal perubahan Soup, apalagi kesetaraan bitrate. Sampul tersedia dan spektrum mengirim 41, 41 dan 40 frame nonnol. Lagu dalam seri ini tidak memiliki lirik tersedia di cache. Target PSS belum tercapai.
+
+## Validasi setelah integrasi katalog dan LRCLIB
+
+Di laptop uji, aplikasi [Alpi’s Jukebox](https://github.com/SweetAlpac4/alpaca-portfolio/blob/e678dace/scripts/connect-spotify.mjs) menerima login PKCE melalui callback loopback yang sudah terdaftar. Skrip portfolio hanya meminta `user-read-playback-state`. Sonora memperoleh izin sendiri untuk `playlist-read-private` dan `playlist-read-collaborative`. [Pencarian](https://developer.spotify.com/personal/documentation/web-api/reference/search) memakai token yang sama dengan daftar playlist tanpa izin kontrol atau tulis. ID aplikasi bersifat bersama, penyimpanan token terpisah. Kuota dan pencabutan akses tingkat aplikasi bisa memengaruhi kedua klien. Dua tes Jukebox lulus. Endpoint produksi memberi HTTP 204 sebelum dan sesudah login saat idle. Respons itu belum menguji pembaruan token Vercel di masa depan.
+
+Pencarian lagu, album dan artis, isi album, playlist akun dan isi playlist multipagina berhasil pada akun aktif. [Album per artis](https://developer.spotify.com/personal/documentation/web-api/reference/get-an-artists-albums) menolak limit 50 dengan HTTP 400. Limit 10 dan offset per 10 mengembalikan 49 rilisan dalam lima halaman. Pencarian dan playlist juga berhasil melalui IPC terpasang. Akses ke semua playlist milik pihak lain tidak dijamin.
+
+[LRCLIB](https://lrclib.net/docs) mengembalikan 27 baris bertanda waktu dari metadata lagu di panel dan 47 untuk contoh publik. Pengujian ini memanggil penyedia langsung tanpa cache desktop. Batas respons 512 KiB, teks 256 KiB, 4.096 baris. Daemon membagikan hasil lagu saat ini ke panel tanpa menyimpan arsip. Tidak semua rekaman tersedia atau sinkron secara akurat.
+
+### USS buffer sampul
+
+Dua fungsi lokal untuk membaca dan menerima potongan data menyimpan referensi satu sama lain. Akibatnya buffer bisa bertahan sampai Python menjalankan pengumpulan sampah siklik. Kini operasi GIO yang tertunda memegang callback objek pembaca. Tes referensi lemah memeriksa pelepasan sesudah selesai dan batal.
+
+Tiga proses baru per versi, masing-masing 61 kali membaca PNG 1.114.385 byte lewat Gio.MemoryInputStream di tmpfs dan memverifikasi kesamaan byte. Angka dalam KiB menunjukkan median sampel pertama, median puncak, puncak tertinggi dan median sesudah GC eksplisit di akhir.
+
+| Pembaca | Awal | Median puncak | Maksimum | Sesudah GC |
+|---|---:|---:|---:|---:|
+| 7bd1765 | 23596 | 90408 | 90432 | 22840 |
+| Baru | 22536 | 23908 | 23912 | 23908 |
+
+Jalankan `python3 tests/sonora_cover_bench.py` dari akar repo. Tambahkan path checkout 7bd1765 sebagai argumen untuk pembanding. Versi skrip ini memuat unittest.mock sehingga angka absolut berbeda sedikit dari prototipe. Uji mengisolasi buffer tanpa jaringan atau dekode. Sesi 30 menit terdahulu mendahului pembaca Soup. Masalah siklus ini tidak menjelaskan pertumbuhan pada sesi lama dan uji panjang terbaru belum dilakukan.
+
+### Regresi di Intel N100
+
+64 tes otomatis serta uji lokal GStreamer, MPRIS, antrean dan pembersihan lulus. Tiga sesi akun nyata dengan dua panel di sink virtual menghasilkan satu daemon, satu stream audio Soloist, spektrum nonnol, tanpa proses Sonora GUI. Setiap sesi uji melepaskan soket dan proses. Median / maksimum untuk dua panel adalah PSS 117387 / 118192 KiB, USS 94276 / 94916 KiB, siap 905 / 2192 ms dan waktu Spasi hingga node aktif 430 / 440 ms.
+
+### Mana yang lebih ringan untuk satu panel?
+
+Baseline GUI di atas dibandingkan dengan tiga pengulangan baru dari program terpasang dengan LRCLIB aktif, profil bersama, satu TUI, sink virtual dan spektrum saat bermain. Tiap pengulangan mengambil tujuh sampel berjarak satu detik setelah siap, lalu tujuh lagi setelah spektrum nonnol. CPU dari selisih tick seluruh grup dibagi waktu monotonik aktual. Sel menunjukkan median / maksimum.
+
+| Skenario | PSS KiB | USS KiB | CPU % satu inti | Thread | Proses |
+|---|---:|---:|---:|---:|---:|
+| GUI dijeda + TUI | 70248 / 70307 | 63748 / 63784 | 2,50 / 2,50 | 66 / 66 | 5 |
+| Soloist siap + TUI | 72501 / 72668 | 52484 / 52640 | 2,45 / 3,27 | 25 / 33 | 4 |
+| GUI aktif + TUI | 128769 / 128847 | 120932 / 121020 | 15,17 / 15,33 | 76 / 78 | 6 |
+| Soloist aktif + TUI | 105596 / 106503 | 82856 / 83848 | 19,23 / 25,90 | 38 / 41 | 5 |
+
+Saat streaming, Soloist memakai PSS 18,0% lebih rendah dan USS 31,5% lebih rendah. CPU aktif lebih tinggi 4,06 poin pada seri ini. CPU Soloist bervariasi dari 19,03 hingga 25,90% dibanding median 11,33% pada seri terdahulu. Tidak ada isolasi pengaruh frekuensi CPU, kondisi sistem, lagu atau akses lirik. Saat idle, PSS Soloist lebih tinggi 2,2 MiB dan USS lebih rendah 11,0 MiB. Desktop sudah login dan sebagian memorinya ada di swap, sedangkan SwapPss Soloist nol. Waktu tampil teks pada pengujian lama tidak mengukur cold start GUI. Tidak ada bukti keunggulan CPU yang konsisten atau penurunan PSS sebesar 30%.
 
 ## Reproduksi
 

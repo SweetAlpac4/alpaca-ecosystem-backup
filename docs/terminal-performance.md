@@ -2,7 +2,7 @@
 
 19 Desember 2026 · Baseline [2161f8d](https://github.com/SweetAlpac4/alpaca-ecosystem-backup/tree/2161f8d) · [Panduan Pinfetch](../terminal/pinfetch/) · [Panduan Sonora](../terminal/sonora/) · [Paket Ubuntu](../REQUIREMENTS.md#sonora)
 
-**PSS satu panel Pinfetch turun 22,5%**. CPU satu panel musik saat offline turun dari 0,743% ke 0,272% satu inti pada interval kedua. Pemutaran tanpa GUI berhasil untuk berkas lokal. **Spotify tetap membutuhkan aplikasi Sonora desktop**. Angka GUI dan pemutaran WAV tidak bisa dipakai untuk menghitung penghematan streaming Spotify.
+**PSS satu panel Pinfetch turun 22,5%**. CPU satu panel musik saat offline turun dari 0,743% ke 0,272% satu inti pada interval kedua. Pemutaran tanpa GUI berhasil untuk berkas lokal. Saat audit awal, Spotify memerlukan Sonora desktop. [Pengujian berikutnya dengan Soloist](sonora-spotify.md) mencakup streaming Spotify tanpa GUI dan katalog Web API. Angka GUI dan pemutaran WAV tidak bisa dipakai untuk menghitung penghematan streaming Spotify.
 
 ## Arsitektur yang diuji
 
