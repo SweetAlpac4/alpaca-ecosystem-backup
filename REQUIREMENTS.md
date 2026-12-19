@@ -117,7 +117,17 @@ pintasan catur
 
 ## Sonora
 
-Gunakan sesi desktop dengan D-Bus, Flatpak dan [Sonora](terminal/sonora/) yang sudah terhubung ke Spotify. Versi yang diuji adalah 0.53.0. Spektrum menggunakan PipeWire dan NumPy. Sampul album menggunakan modul gambar Pinfetch.
+[Panel Sonora](terminal/sonora/) memakai Python 3.11+, GI, wcwidth dan util-linux. Spektrum memakai PipeWire dan NumPy. Pasang Pinfetch untuk sampul album. Untuk memperbarui kedua program yang sudah terpasang tanpa mengganti konfigurasi tmux, gunakan `./restore.py --only pinfetch sonora --runtime-only`.
+
+**Pemutar lokal** memakai GStreamer dan PulseAudio atau pipewire-pulse. Codec tambahan mengikuti format koleksimu. D-Bus sesi mengaktifkan kontrol MPRIS.
+
+```sh
+sudo apt install util-linux pipewire-bin python3-gi python3-wcwidth python3-numpy gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+./restore.py --only sonora
+spotify-panel --local ~/Music
+```
+
+**Spotify** memerlukan sesi desktop dengan D-Bus dan Sonora Flatpak yang sudah login. Audit memakai versi 0.55.0. GStreamer lokal tidak diperlukan untuk jalur ini.
 
 ```sh
 sudo apt install flatpak util-linux pipewire-bin python3-gi python3-wcwidth python3-numpy

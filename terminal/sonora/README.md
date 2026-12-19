@@ -1,10 +1,34 @@
 # Panel Sonora
 
-Pasang dengan `./restore.py --only sonora` lalu jalankan `spotify-panel` dari terminal. Pasang juga [Pinfetch](../pinfetch/) untuk sampul album dan panel kanan otomatis di Ghostty. Panel tunggal tetap bisa menampilkan kontrol dan lirik.
+Pilih sumber sesuai musik yang ingin kamu putar. Panel berbagi satu daemon lewat soket Unix di direktori runtime pengguna.
 
-Panel pertama memulai satu daemon untuk metadata MPRIS, lirik, dan spektrum PipeWire. Panel lain terhubung melalui soket Unix di direktori runtime pengguna. Daemon berhenti otomatis 1,2 detik setelah panel terakhir ditutup.
+| Sumber | Perintah | Pemutar |
+| --- | --- | --- |
+| Berkas di satu folder | `spotify-panel --local ~/Music` lalu Spasi | GStreamer di daemon panel. Bisa berjalan tanpa X11, Wayland atau Flatpak. |
+| Berkas lokal, lanjutkan setelah panel terakhir ditutup | `spotify-panel --local ~/Music --keep-playing` | Antrean berjalan sampai selesai. Buka `spotify-panel` untuk mengendalikan lagi. |
+| Spotify | `spotify-panel` | Panel mengikuti Sonora desktop melalui MPRIS dan CLI. Tekan `o` untuk membuka aplikasinya secara eksplisit. |
 
-Siapkan Flatpak, Python GI, wcwidth, NumPy, PipeWire dan sesi desktop dengan D-Bus. Lihat [paket Ubuntu](../../REQUIREMENTS.md#sonora).
+## Instalasi dan pembaruan
+
+Untuk pemasangan pertama, siapkan [paket Ubuntu sesuai sumber audio](../../REQUIREMENTS.md#sonora) dan jalankan `./restore.py --only sonora`. Tambahkan [Pinfetch](../pinfetch/) untuk sampul album dan panel kanan otomatis di Ghostty.
+
+Jika kedua modul sudah terpasang, jeda pemutaran lokal, tutup semua panel musik dan tunggu dua detik. Dari akar repo jalankan perintah berikut, lalu buka tab baru. Konfigurasi tmux, Ghostty, Zsh dan gambar yang ada tetap dipakai.
+
+```sh
+./restore.py --only pinfetch sonora --runtime-only
+```
+
+[Arsitektur, pengukuran dan rollback](../../docs/terminal-performance.md)
+
+## Musik lokal tanpa GUI
+
+Pilih folder berisi WAV, FLAC, Ogg, Opus, MP3, M4A atau AAC. Dukungan dekode mengikuti plugin GStreamer. Folder dibaca satu tingkat saat sesi dimulai dengan batas 4.096 lagu dan playlist. `/` mencari nama berkas. Tekan Enter tanpa kata kunci untuk melihat antrean berikutnya. `p` membuka playlist M3U atau M3U8 berisi nama berkas di folder yang sama. Jalur di luar folder, symlink dan URL jaringan diabaikan.
+
+Untuk `lagu.flac`, simpan `lagu.lrc` atau `lagu.txt` di sampingnya. Sampul bisa berupa `lagu.jpg`, `cover.png` atau `folder.jpg` (JPG, JPEG dan PNG). Berkas lirik dan playlist dibatasi 256 KiB per berkas dan 4.096 baris lirik atau entri audio. Daftar ini hanya dibaca. Antrean lokal berada di RAM selama sesi.
+
+Semua panel mengikuti satu sumber. Tutup Sonora desktop sebelum memakai mode lokal. Jika desktop mengambil nama MPRIS Sonora, daemon menghentikan mesin lokal dan mengikuti desktop. Jeda dulu sebelum menekan `o` untuk beralih. Untuk mengganti folder, jeda dan tutup semua panel selama dua detik. Opsi `--keep-playing` berlaku untuk sesi lokal bersama. Jika tidak dipilih, daemon berhenti sekitar 1,2 detik setelah panel terakhir tutup. Menutup satu panel tidak menghentikan panel lain.
+
+## Spotify lewat Sonora desktop
 
 Pasang [Sonora versi Flatpak](https://github.com/sonorahq/sonora#flatpak), buka aplikasinya, lalu masuk ke akun Spotify dan pilih Spotify sebagai layanan aktif. Login dilakukan di Sonora pada tiap perangkat.
 
@@ -15,7 +39,7 @@ flatpak run io.github.nolight132.sonora
 
 ## Kontrol Sonora dan panel tmux
 
-Saat Sonora tutup, kucing oren tidur di atas radio kaset. Tekan `o` atau klik **Buka Sonora** untuk beralih ke pemutar. Si oren ikut bernyanyi saat lagu diputar, lalu memejamkan mata dan sesekali mengintip saat dijeda. Lagu Radiohead punya suasana hujan tersendiri. Ukuran gambar mengikuti panel. Untuk maskot diam, jalankan `SONORA_REDUCED_MOTION=1 spotify-panel`.
+Saat Sonora desktop tutup dan mode lokal tidak aktif, kucing oren tidur di atas radio kaset. Tekan `o` atau klik **Buka Sonora** untuk beralih ke pemutar. Si oren ikut bernyanyi saat lagu diputar, lalu memejamkan mata dan sesekali mengintip saat dijeda. Lagu Radiohead punya suasana hujan tersendiri. Ukuran gambar mengikuti panel. Untuk maskot diam, jalankan `SONORA_REDUCED_MOTION=1 spotify-panel`.
 
 Pintasan Ctrl+B berlaku dalam sesi Pinfetch dengan modul terkait.
 

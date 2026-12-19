@@ -40,6 +40,8 @@ Click an image to see it at full size.
 | [![Physical RAM with the anonymous memory segment highlighted](docs/previews/ramtop-memory.png)](docs/previews/ramtop-memory.png) | [![Processes ranked by anonymous PSS with the readable PID count](docs/previews/ramtop-anonymous.png)](docs/previews/ramtop-anonymous.png) |
 | Pick a slice or its label in **RAM fisik**. [Ramtop guide](apps/ramtop/) | **Anonim** shows which processes account for the largest shares and how much remains unexplained. |
 
+**Local music without a GUI** · Run `spotify-panel --local ~/Music` and press Space. Add `--keep-playing` to finish the queue after closing the last panel. Spotify streaming still requires a signed-in Sonora desktop session. [Setup and limitations](terminal/sonora/) · [Performance audit](docs/terminal-performance.md)
+
 ### Move to a new laptop
 
 Install **Git and Python 3.11 or newer** on Linux and run the setup as a regular user. The setup was tested on Ubuntu 26.04 x86-64. Some modules ship executables built for specific architectures and library versions. Check the [requirements for your chosen modules](REQUIREMENTS.md) before installing.
@@ -74,7 +76,7 @@ The `terminal` group covers modules 1–5, and `apps` covers modules 6–14. Sel
 | 1 | [ghostty](terminal/ghostty/) | Rosé Pine Moon theme with Seigaiha, Contour, or plain backgrounds | `latar status` |
 | 2 | [pinfetch](terminal/pinfetch/) | Top pane with a calico cat, system information, GitHub calendar, tmux, and Zsh startup | `pinfetch doctor` |
 | 3 | [kota](terminal/kota/) | A bayside city animation with local time, moon phases, and optional weather | `kota demo` |
-| 4 | [sonora](terminal/sonora/) | Music pane with an orange cat, search, playlists, cover art, lyrics, and a spectrum analyzer | `spotify-panel` |
+| 4 | [sonora](terminal/sonora/) | Spotify controls via Sonora desktop, plus audio-only local playback, playlists, artwork, lyrics and spectrum | `spotify-panel` |
 | 5 | [pintasan](terminal/pintasan/) | Searchable command catalog and F1 help in tmux | `pintasan catur` |
 | 6 | [catur](apps/catur/) | Chess TUI with four offline bots, Lichess, PGN, and game replays | `catur bot acak` |
 | 7 | [mayrell](apps/mayrell/) | UI patch, theme, and mascot for the Codex CLI 0.177.4 TUI | `codex` after [activation](apps/mayrell/#bangun-dan-aktifkan) |
@@ -111,6 +113,7 @@ For the [three-pane session](terminal/pinfetch/#contoh-sesi-lengkap), install th
 | Goal | Command |
 |---|---|
 | Preview a selection | `./restore.py --only pinfetch kota --dry-run` |
+| Update installed panels without changing tmux, Zsh or artwork | `./restore.py --only pinfetch sonora --runtime-only` |
 | Top pane only | `./restore.py --only pinfetch` |
 | Catur and video player only | `./restore.py --only catur nonton` |
 | Full terminal setup with Mayrell | `./restore.py --only terminal mayrell` |
@@ -199,6 +202,8 @@ Klik gambar untuk membuka versi penuh.
 | [![Diagram RAM fisik dengan segmen Anonim disorot](docs/previews/ramtop-memory.png)](docs/previews/ramtop-memory.png) | [![Peringkat proses berdasarkan PSS anonim dan jumlah PID yang terbaca](docs/previews/ramtop-anonymous.png)](docs/previews/ramtop-anonymous.png) |
 | Klik segmen atau nama kategori di **RAM fisik**. [Panduan Ramtop](apps/ramtop/#bahasa-indonesia) | **Anonim** menampilkan proses dengan kontribusi terbesar dan berapa banyak RAM yang belum bisa ditelusuri. |
 
+**Musik lokal tanpa GUI** · Jalankan `spotify-panel --local ~/Music` lalu tekan Spasi. Tambahkan `--keep-playing` agar antrean tetap diputar setelah panel terakhir ditutup. Streaming Spotify masih memerlukan sesi login di Sonora desktop. [Panduan dan batasan](terminal/sonora/) · [Audit performa](docs/terminal-performance.md)
+
 ### Pindah laptop
 
 Siapkan **Git dan Python 3.11+** di Linux. Jalankan sebagai pengguna biasa. Setup ini diuji di Ubuntu 26.04 x86-64. Beberapa modul membawa program siap pakai untuk arsitektur dan versi pustaka tertentu. Cek [kebutuhan modul pilihanmu](REQUIREMENTS.md) sebelum memasang.
@@ -233,7 +238,7 @@ Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–14. Klik nama mod
 | 1 | [ghostty](terminal/ghostty/) | Tema Rosé Pine Moon dan latar Seigaiha, Kontur atau polos | `latar status` |
 | 2 | [pinfetch](terminal/pinfetch/) | Panel atas dengan si belang, info sistem, kalender GitHub, tmux dan startup Zsh | `pinfetch doctor` |
 | 3 | [kota](terminal/kota/) | Animasi kota tepi teluk mengikuti jam lokal, fase bulan dan cuaca opsional | `kota demo` |
-| 4 | [sonora](terminal/sonora/) | Panel musik dengan si oren, pencarian, playlist, sampul, lirik dan spektrum | `spotify-panel` |
+| 4 | [sonora](terminal/sonora/) | Kontrol Spotify lewat Sonora desktop dan pemutar lokal tanpa GUI, playlist, sampul, lirik dan spektrum | `spotify-panel` |
 | 5 | [pintasan](terminal/pintasan/) | Katalog perintah yang bisa dicari dan bantuan F1 di tmux | `pintasan catur` |
 | 6 | [catur](apps/catur/) | Chess TUI, empat bot luring, Lichess, PGN dan tayangan ulang partai | `catur bot acak` |
 | 7 | [mayrell](apps/mayrell/) | Patch tampilan, tema dan maskot untuk TUI Codex CLI 0.177.4 | `codex` setelah [aktivasi](apps/mayrell/#bangun-dan-aktifkan) |
@@ -270,6 +275,7 @@ Untuk [sesi tiga panel](terminal/pinfetch/#contoh-sesi-lengkap), siapkan [depend
 | Tujuan | Perintah |
 |---|---|
 | Pratinjau pilihan | `./restore.py --only pinfetch kota --dry-run` |
+| Perbarui program panel tanpa mengubah tmux, Zsh atau gambar | `./restore.py --only pinfetch sonora --runtime-only` |
 | Hanya panel atas | `./restore.py --only pinfetch` |
 | Hanya Catur dan pemutar video | `./restore.py --only catur nonton` |
 | Terminal lengkap dengan Mayrell | `./restore.py --only terminal mayrell` |
