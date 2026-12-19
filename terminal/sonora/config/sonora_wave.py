@@ -11,7 +11,7 @@ FRAMES = 2048
 FRAME_BYTES = 4  # signed 16-bit stereo
 
 
-def _sonora_serial():
+def _sonora_serial(local=False):
     result = subprocess.run(["pw-dump", "-N"], stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, timeout=2, check=True)
     for node in json.loads(result.stdout):
@@ -25,7 +25,10 @@ def _sonora_serial():
         app = props.get("application.name", "").casefold()
         name = props.get("node.name", "").casefold()
         soloist = (binary, app, name) == ("soloist", "spotify", "spotify")
-        if soloist or binary == "sonora" or app == "sonora" or name == "sonora":
+        matches = soloist or binary == "sonora" or app == "sonora" or name == "sonora"
+        if local:
+            matches = app == "alpaca sonora" and str(props.get("application.process.id")) == str(os.getpid())
+        if matches:
             serial = int(props.get("object.serial", 0))
             if serial > 0:
                 return serial
@@ -34,6 +37,7 @@ def _sonora_serial():
 
 class Wave:
     def __init__(self):
+        self.local = False
         self._executor = ThreadPoolExecutor(max_workers=1)
         self._lookup = None
         self._reader = None
@@ -63,7 +67,7 @@ class Wave:
 
     def _connect(self, now):
         if self._lookup is None:
-            self._lookup = self._executor.submit(_sonora_serial)
+            self._lookup = self._executor.submit(_sonora_serial, self.local)
         if not self._lookup.done():
             return
         serial = self._lookup.result()

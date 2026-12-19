@@ -62,3 +62,56 @@ class SonoraTests(unittest.TestCase):
         item = dict(title="Song", link="spotify:track:example", subtitle="Artist")
         daemon.Daemon.command(controller, client, "play", 1, item)
         self.assertEqual(controller.submit.call_args.args[-1].link, item["link"])
+
+
+class LocalFiles(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        try:
+            import sonora_local
+        except ImportError:
+            self.skipTest("Gio unavailable")
+        self.local = sonora_local
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.first = self.root / "first song.wav"
+        self.second = self.root / "other.flac"
+        for track in (self.first, self.second):
+            track.touch()
+
+    def test_library_limits_playlist_to_regular_files_in_folder(self):
+        playlist = self.root / "test.m3u"
+        playlist.write_text("#EXTM3U\nother.flac\n../outside.mp3\nlink.wav\nhttps://test.invalid/file.wav\nfirst song.wav\n")
+        (self.root / "link.wav").symlink_to(self.first)
+        library = self.local.Library(self.root)
+        self.assertEqual(library.choices("song", "FIRST")[0].link, self.first.as_uri())
+        self.assertEqual(library.choices("playlist", "")[0].title, "test")
+        library.select(playlist.as_uri())
+        self.assertEqual(library.queue, [self.second, self.first])
+        self.assertEqual(library.choices("song", "")[0].link, self.first.as_uri())
+        with self.assertRaises(RuntimeError):
+            library.select("file:///outside.wav")
+
+    def test_synced_lyrics_and_cover(self):
+        lrc = self.first.with_suffix(".lrc")
+        lrc.write_text("[ti:Title]\n[00:04.50][00:01.02]one\n[00:02.009]two")
+        result = self.local.lyrics(self.first.as_uri())
+        self.assertEqual([row["start_ms"] for row in result["lines"]], [1020, 2009, 4500])
+        lrc.write_text("[00:00]" * 1000 + "x" * 1000)
+        with self.assertRaises(RuntimeError):
+            self.local.lyrics(self.first.as_uri())
+        cover = self.root / "cover.png"
+        cover.touch()
+        self.assertEqual(self.local.sidecar(self.first, ["cover.jpg", "cover.png"]), cover)
+
+    def test_idle_shutdown_only_retains_opted_in_active_playback(self):
+        from sonora_daemon import Daemon
+        from unittest.mock import patch
+        daemon = Mock(local=Mock(keep=True, status="Playing"), shutdown_timer=0)
+        with patch("sonora_daemon.GLib.timeout_add") as schedule:
+            Daemon.idle_shutdown(daemon)
+            schedule.assert_not_called()
+            daemon.local.status = "Paused"
+            Daemon.idle_shutdown(daemon)
+            schedule.assert_called_once_with(1200, daemon.loop.quit)

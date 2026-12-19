@@ -224,6 +224,8 @@ class Panel:
                 try:
                     self.socket = connect()
                     self.buffer = bytearray()
+                    if local_dir:
+                        self.send("local", local_dir, keep_playing)
                 except OSError:
                     self.reconnect_at = now + 1
             if now >= self.notice_until:
@@ -287,7 +289,23 @@ def main(screen):
         panel.close()
 
 
+local_dir = None
+keep_playing = False
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        import argparse
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("--local", type=Path, metavar="FOLDER", help="Putar audio lokal tanpa GUI")
+        parser.add_argument("--keep-playing", action="store_true", help="Lanjutkan antrean lokal setelah q")
+        opts = parser.parse_args()
+        if opts.keep_playing and not opts.local:
+            parser.error("--keep-playing memerlukan --local")
+        if opts.local:
+            if not opts.local.is_dir():
+                parser.error("Folder musik tidak ditemukan")
+            local_dir = str(opts.local.resolve())
+            keep_playing = opts.keep_playing
     locale.setlocale(locale.LC_ALL, "")
     for sig in (signal.SIGHUP, signal.SIGTERM):
         signal.signal(sig, signal.default_int_handler)

@@ -5,7 +5,6 @@ import curses
 from functools import lru_cache
 import os
 from pathlib import Path
-import secrets
 import unicodedata
 from urllib.parse import unquote, urlsplit
 
@@ -89,7 +88,7 @@ class Cover:
     def __init__(self):
         self.key = None
         self.visible = False
-        self.image_id = 1 + secrets.randbelow(2**32 - 1) if os.getenv("TMUX") else None
+        self.image_id = (int.from_bytes(os.urandom(4), "big") or 1) if os.getenv("TMUX") else None
 
     def update(self, request):
         if image is None or request == self.key:
