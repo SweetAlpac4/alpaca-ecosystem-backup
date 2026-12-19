@@ -4,6 +4,7 @@ import bisect
 import curses
 from functools import lru_cache
 import os
+import time
 from pathlib import Path
 import unicodedata
 from urllib.parse import unquote, urlsplit
@@ -116,6 +117,7 @@ class View:
         self.cover = Cover()
         self.tabby = Tabby()
         self.offline_key = None
+        self.wave_key = self.wave_region = self.progress_region = None
         self.rose = curses.A_BOLD
         self.muted = curses.A_DIM
         self.accent = curses.A_BOLD
@@ -170,6 +172,21 @@ class View:
         self.left = 2 if cols >= 36 else 1
         self.right = cols - self.left
         self.width = self.right - self.left
+        # Spectrum frames arrive faster than the 5 Hz mascot. Between ticks only
+        # the progress bar and spectrum can change for a stable, playing track.
+        frame = None
+        if (app.online and not app.mode and not app.jobs and not app.notice
+                and app.wave_view and app.status == "Playing" and getattr(app, "levels", None)):
+            frame = (self.height, cols, int(time.monotonic()*5), app.meta.copy(),
+                     len(timestamp(app.position)), len(app.levels))
+            if frame == self.wave_key and self.wave_region:
+                if self.progress_region:
+                    self.progress(*self.progress_region, app.position, app.meta.get("mpris:length", 0))
+                self.spectrum(app, *self.wave_region)
+                self.screen.refresh()
+                return
+        self.wave_key = frame
+        self.wave_region = self.progress_region = None
         key = None
         if not app.online and not app.mode and not app.notice and not app.jobs:
             key = (self.height, cols, app.status_note)
@@ -305,8 +322,8 @@ class View:
         self.put(controls, middle + spread - 1, "  ", self.accent, key="n")
         progress = top + rows - 1 if side_progress else top + rows + int(roomy)
         if progress < self.height - 3:
-            self.progress(progress, start if side_progress else self.left,
-                          app.position, app.meta.get("mpris:length", 0))
+            self.progress_region = (progress, start if side_progress else self.left)
+            self.progress(*self.progress_region, app.position, app.meta.get("mpris:length", 0))
         tabs = progress + 1 + int(roomy)
         if end - tabs < 2:
             return
@@ -379,6 +396,7 @@ class View:
         if not levels:
             self.center(mid, "Menunggu audio Sonora…", self.muted)
             return
+        self.wave_region = (start, end)
         height = min(10, end - start - int(end - start >= 5))
         bottom = end - 1 - (end - start - height) // 2
         colors = (self.accent, self.violet, self.rose)

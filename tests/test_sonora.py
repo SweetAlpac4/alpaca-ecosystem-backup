@@ -129,3 +129,32 @@ class LocalFiles(unittest.TestCase):
             daemon.backend.status = "Paused"
             Daemon.idle_shutdown(daemon)
             schedule.assert_called_once_with(1200, daemon.loop.quit)
+
+
+class SpectrumFrames(unittest.TestCase):
+    def test_intermediate_frames_match_full_curses_repaint(self):
+        import curses
+        from types import SimpleNamespace
+        from bench_panels import Screen
+        import sonora_ui
+        with patch.multiple(curses, create=True, has_colors=lambda: True, COLORS=256,
+                            COLOR_PAIRS=256, init_pair=lambda *_: None, use_default_colors=lambda: None,
+                            color_pair=lambda i: i), patch("time.monotonic", side_effect=lambda: tick/20):
+            tick = 0
+            for h, w in ((28, 47), (21, 35), (36, 75)):
+                live = sonora_ui.View(Screen())
+                ref = sonora_ui.View(Screen())
+                for view in (live, ref):
+                    view.screen.getmaxyx = lambda: (h, w)
+                for tick in range(100):
+                    levels = [] if tick in (0, 23, 24) else [((i+tick) % 12)/12 for i in range(30)]
+                    app = SimpleNamespace(online=True, mode=None, jobs={}, wave_view=True, levels=levels,
+                                          sample=lambda n: levels[:n], status="Playing", position=tick*50000,
+                                          notice="Notice" if tick == 54 else "",
+                                          meta={"xesam:title": "One" if tick < 51 else "Two",
+                                                "xesam:artist": ["Radiohead"], "mpris:length": 6000000})
+                    live.draw(app)
+                    ref.wave_key = None
+                    ref.draw(app)
+                    self.assertEqual(live.screen.cells, ref.screen.cells)
+                    self.assertEqual(live.hits, ref.hits)
