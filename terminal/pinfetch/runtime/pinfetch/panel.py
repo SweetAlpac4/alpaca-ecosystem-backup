@@ -92,13 +92,18 @@ def _log(message):
             f.write(time.strftime("%H:%M:%S ") + message + "\n")
 
 
-def _text_rows(lines, x, end=None):
+def _text_rows(lines, x, end=None, *, overwrite=False):
     out = []
     for i, line in enumerate(lines):
         clear = "\x1b[K"
         if end is not None:
             remaining = end - x - layout.width(line)
-            clear = f"\x1b[{remaining}X" if remaining > 0 else ""
+            # tmux 3.6 discards extended cell offsets on partial EL/ECH. Literal
+            # spaces overwrite in place so the next Unicode pose reuses them.
+            if overwrite:
+                clear = " " * max(0, remaining)
+            else:
+                clear = f"\x1b[{remaining}X" if remaining > 0 else ""
         out.append(f"\x1b[{i + 1};{x + 1}H{line}{layout.RESET}{clear}")
     return out
 
@@ -233,7 +238,8 @@ class Panel:
         # Cache the original ANSI rows, including the empty row below the quote.
         # Movement must never rerun fastfetch or overwrite the GIF placeholders.
         previous = self.text
-        self.text = _text_rows(lines, x, end=text_end)
+        end = (text_end or size.columns) if self.in_ghostty else text_end
+        self.text = _text_rows(lines, x, end=end, overwrite=self.in_ghostty)
         self.animate(time.monotonic(), full=True, previous=None if self.redraw_all else previous)
         if self.redraw_all and img:
             path, cols, rows = img

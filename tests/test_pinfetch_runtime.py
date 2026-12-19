@@ -64,6 +64,12 @@ class RuntimeTests(unittest.TestCase):
             copied, _ = image.add(src)
             self.assertEqual(copied.read_bytes(), src.read_bytes())
 
+    def test_tmux_rows_overwrite_without_erasing_image_or_extended_offsets(self):
+        row, = panel._text_rows(["a好"], 3, 10, overwrite=True)
+        self.assertTrue(row.endswith(layout.RESET + " " * 4))
+        self.assertNotIn("\x1b[K", row)
+        self.assertEqual(panel._text_rows(["abc"], 3)[0][-3:], "\x1b[K")
+
     def test_unchanged_rows_are_not_repainted(self):
         header = panel.Panel()
         header.in_ghostty = True
