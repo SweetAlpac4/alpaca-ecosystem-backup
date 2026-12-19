@@ -7,29 +7,52 @@ from gi.repository import Gio, GLib
 from sonora_soloist import FLATPAK, URI, IMAGE
 
 
+COVER_LIMIT = 8 << 20
+
+
 def fetch_cover(player, url):
     """Read one original image on the existing GLib loop, with no worker or redirects."""
     from gi.repository import Soup
     if not IMAGE.fullmatch(url):
         return
-    limit = 8 << 20
     request = player.request = Gio.Cancellable()
     message = Soup.Message.new("GET", url)
     message.add_flags(Soup.MessageFlags.NO_REDIRECT)
-    blob = bytearray()
 
-    def read(stream):
-        stream.read_bytes_async(65536, GLib.PRIORITY_DEFAULT, request, received)
+    def opened(session, result):
+        try:
+            stream = session.send_finish(result)
+            if (request.is_cancelled() or message.get_status() != 200
+                    or message.get_response_headers().get_content_length() > COVER_LIMIT):
+                stream.close(None)
+                return
+            CoverRead(player, url, request).read(stream)
+        except GLib.Error:
+            return
 
-    def received(stream, result):
+    player.session.send_async(message, GLib.PRIORITY_DEFAULT, request, opened)
+
+
+class CoverRead:
+    """Only the pending GIO operation owns the callback and its buffer."""
+
+    def __init__(self, player, url, request):
+        self.player, self.url, self.request = player, url, request
+        self.blob = bytearray()
+
+    def read(self, stream):
+        stream.read_bytes_async(65536, GLib.PRIORITY_DEFAULT, self.request, self.received)
+
+    def received(self, stream, result):
+        player, url, request, blob = self.player, self.url, self.request, self.blob
         try:
             chunk = stream.read_bytes_finish(result).get_data()
-            if request.is_cancelled() or len(blob) + len(chunk) > limit:
+            if request.is_cancelled() or len(blob) + len(chunk) > COVER_LIMIT:
                 stream.close(None)
                 return
             if chunk:
                 blob.extend(chunk)
-                read(stream)
+                self.read(stream)
                 return
             stream.close(None)
             if player.cover != url or not blob.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
@@ -43,19 +66,6 @@ def fetch_cover(player, url):
         player.art = target
         player.meta["mpris:artUrl"] = target.as_uri()
         player.changed()
-
-    def opened(session, result):
-        try:
-            stream = session.send_finish(result)
-            if (request.is_cancelled() or message.get_status() != 200
-                    or message.get_response_headers().get_content_length() > limit):
-                stream.close(None)
-                return
-            read(stream)
-        except GLib.Error:
-            return
-
-    player.session.send_async(message, GLib.PRIORITY_DEFAULT, request, opened)
 
 
 def cached_lyrics(link):

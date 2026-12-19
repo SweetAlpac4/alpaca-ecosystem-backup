@@ -274,7 +274,16 @@ class Artwork(unittest.TestCase):
                 player.session.send_finish.return_value = stream
                 catalog.fetch_cover(player, url)
                 callback = player.session.send_async.call_args.args[-1]
-                callback(player.session, None)
+                import weakref
+                readers = []
+
+                class Reader(catalog.CoverRead):
+                    def __init__(self, *args):
+                        super().__init__(*args)
+                        readers.append(weakref.ref(self))
+
+                with patch.object(catalog, "CoverRead", Reader):
+                    callback(player.session, None)
                 if cancelled:
                     player.request.cancel()
                 ctx = GLib.MainContext.default()
@@ -284,6 +293,7 @@ class Artwork(unittest.TestCase):
                     ctx.iteration(False)
                     time.sleep(.001)
                 self.assertTrue(stream.is_closed())
+                self.assertIsNone(readers[0]())
                 if cancelled:
                     self.assertFalse(player.meta)
                     self.assertEqual(list(Path(tmp).iterdir()), [])
