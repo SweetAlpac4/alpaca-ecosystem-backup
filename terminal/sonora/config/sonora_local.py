@@ -30,24 +30,27 @@ def lyrics(url, cancelled=None):
     from urllib.parse import unquote, urlsplit
     track = Path(unquote(urlsplit(url).path))
     source = sidecar(track, [track.stem + ext for ext in (".lrc", ".txt")])
+    return parse_lyrics(read_text(source) if source else ())
+
+
+def parse_lyrics(lines):
     rows = []
     expanded = 0
-    if source:
-        for line in read_text(source):
-            stamps = list(STAMP.finditer(line))
-            if stamps:
-                text = line[stamps[-1].end():].strip()
-                expanded += len(text.encode()) * len(stamps)
-                if expanded > 256 * 1024 or len(rows) + len(stamps) > LIMIT:
-                    raise RuntimeError("Lirik terlalu panjang")
-                for stamp in stamps:
-                    ms = (int(stamp[1]) * 60 + int(stamp[2])) * 1000
-                    ms += int((stamp[3] or "").ljust(3, "0"))
-                    rows.append(dict(start_ms=ms, text=text))
-            elif line.strip() and not line.startswith("["):
-                rows.append(dict(text=line.strip()))
-            if len(rows) > LIMIT:
+    for line in lines:
+        stamps = list(STAMP.finditer(line))
+        if stamps:
+            text = line[stamps[-1].end():].strip()
+            expanded += len(text.encode()) * len(stamps)
+            if expanded > 256 * 1024 or len(rows) + len(stamps) > LIMIT:
                 raise RuntimeError("Lirik terlalu panjang")
+            for stamp in stamps:
+                ms = (int(stamp[1]) * 60 + int(stamp[2])) * 1000
+                ms += int((stamp[3] or "").ljust(3, "0"))
+                rows.append(dict(start_ms=ms, text=text))
+        elif line.strip() and not line.startswith("["):
+            rows.append(dict(text=line.strip()))
+        if len(rows) > LIMIT:
+            raise RuntimeError("Lirik terlalu panjang")
     if any("start_ms" in row for row in rows):
         rows = sorted((r for r in rows if "start_ms" in r), key=lambda r: r["start_ms"])
     return {"state": "ready", "lines": rows}

@@ -269,10 +269,12 @@ class Player:
 
     def lyrics(self, link, cancelled=None):
         # The standalone profile never opens Flatpak storage.
-        if not self.shared:
-            return {"state": "ready", "lines": []}
-        from sonora_catalog import cached_lyrics
-        return cached_lyrics(link)
+        from sonora_catalog import cached_lyrics, independent_lyrics
+        if self.shared:
+            cached = cached_lyrics(link)
+            if cached["lines"]:
+                return cached
+        return independent_lyrics(dict(self.meta), link, cancelled)
 
     def choices(self, mode, query, cancelled=None):
         if not query and mode == "song":

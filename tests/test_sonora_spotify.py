@@ -35,6 +35,40 @@ def item():
 
 
 class Soloist(unittest.TestCase):
+    def test_lyrics_opt_in_network_boundaries(self):
+        import threading
+        self.player.shared = False
+        self.player.meta = {"xesam:url": TRACK, "xesam:title": "Test", "xesam:artist": ["Artist"],
+                            "xesam:album": "Album", "mpris:length": 123000000}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp), \
+                patch("http.client.HTTPSConnection") as https, patch.object(catalog, "_retry_after", 0):
+            source = Path(tmp)/"alpaca-sonora/lyrics"
+            source.parent.mkdir()
+            self.assertFalse(self.player.lyrics(TRACK)["lines"])
+            source.write_text("lrclib")
+            cancel = threading.Event()
+            cancel.set()
+            self.assertFalse(self.player.lyrics(TRACK, cancel)["lines"])
+            self.assertFalse(self.player.lyrics(ALBUM)["lines"])
+            https.assert_not_called()
+            conn = https.return_value
+            response = conn.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.headers.get_content_type.return_value = "application/json"
+            response.read.return_value = b'{"syncedLyrics":"[00:03.25]test"}'
+            self.assertEqual(self.player.lyrics(TRACK)["lines"], [dict(start_ms=3250, text="test")])
+            https.assert_called_once_with("lrclib.net", timeout=5)
+            conn.request.assert_called_once_with("GET",
+                "/api/get?track_name=Test&artist_name=Artist&album_name=Album&duration=123",
+                headers={"User-Agent": "Alpaca-Sonora/1.0"})
+            response.read.return_value = b"x" * 524289
+            self.assertFalse(self.player.lyrics(TRACK)["lines"])
+            response.status = 429
+            response.getheader.return_value = "120"
+            self.assertFalse(self.player.lyrics(TRACK)["lines"])
+            self.assertFalse(self.player.lyrics(TRACK)["lines"])
+            self.assertEqual(https.call_count, 3)
+
     def setUp(self):
         p = self.player = solo.Player.__new__(solo.Player)
         p.status, p.position, p.meta, p.upcoming = "Stopped", 0, {}, []

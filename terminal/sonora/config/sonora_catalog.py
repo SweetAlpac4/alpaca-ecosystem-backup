@@ -97,6 +97,57 @@ def cached_lyrics(link):
     return empty
 
 
+
+# Shared by lyric jobs for this daemon only.
+_retry_after = 0.0
+
+
+def independent_lyrics(meta, link, cancelled=None):
+    """Opt in per machine. Only the daemon's current track is retained."""
+    from pathlib import Path
+    import os
+    import time
+
+    from http.client import HTTPException, HTTPSConnection
+    global _retry_after
+    empty = {"state": "ready", "lines": []}
+    config = Path(os.getenv("XDG_CONFIG_HOME") or Path.home()/".config") / "alpaca-sonora/lyrics"
+    if (meta.get("xesam:url") != link or not link.startswith("spotify:track:")
+            or time.monotonic() < _retry_after or not config.is_file()):
+        return empty
+    try:
+        with config.open("rb") as source:
+            if source.read(16).strip() != b"lrclib":
+                return empty
+        title, artists = meta["xesam:title"], meta["xesam:artist"]
+        album, seconds = meta["xesam:album"], round(meta["mpris:length"]/1e6)
+        if not (title and artists and album and seconds > 0) or title == link:
+            return empty
+        if cancelled and cancelled.is_set():
+            return empty
+        from urllib.parse import urlencode
+        from sonora_local import parse_lyrics
+        query = urlencode(dict(track_name=title, artist_name=artists[0], album_name=album, duration=seconds))
+        with closing(HTTPSConnection("lrclib.net", timeout=5)) as conn:
+            conn.request("GET", "/api/get?"+query, headers={"User-Agent": "Alpaca-Sonora/1.0"})
+            with conn.getresponse() as reply:
+                if reply.status in (429, 503):
+                    delay = reply.getheader("Retry-After", "")
+                    _retry_after = time.monotonic() + (max(60, int(delay)) if delay.isdecimal() else 300)
+                if reply.status != 200 or reply.headers.get_content_type() != "application/json":
+                    return empty
+                data = reply.read((512 << 10)+1)
+        if len(data) > 512 << 10 or (cancelled and cancelled.is_set()):
+            return empty
+        record = json.loads(data)
+        text = record.get("syncedLyrics") or record.get("plainLyrics")
+        if isinstance(text, str) and len(text.encode()) <= 256 << 10:
+            return parse_lyrics(text.splitlines())
+    except (OSError, ValueError, TypeError, IndexError, KeyError, AttributeError, RuntimeError, HTTPException):
+        pass
+    return empty
+
+
 def choices(mode, query, cancelled):
     from sonora_oauth import catalog
     return catalog(mode, query, cancelled)
