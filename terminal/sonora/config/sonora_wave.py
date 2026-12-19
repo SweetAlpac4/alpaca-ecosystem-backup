@@ -38,6 +38,7 @@ def _sonora_serial(local=False):
 class Wave:
     def __init__(self):
         self.local = False
+        self._switch_until = 0
         self._executor = ThreadPoolExecutor(max_workers=1)
         self._lookup = None
         self._reader = None
@@ -61,6 +62,13 @@ class Wave:
         self._bands = {}
         self._last_frame = 0
 
+    def stream_changed(self):
+        """A new playbin URI replaces the old PipeWire node, even on repeat."""
+        self.stop()
+        now = time.monotonic()
+        self._retry_at = now + .1
+        self._switch_until = now + 1
+
     def close(self):
         self.stop()
         self._executor.shutdown(cancel_futures=True)
@@ -73,7 +81,7 @@ class Wave:
         serial = self._lookup.result()
         self._lookup = None
         if serial is None:
-            self._retry_at = now + 3
+            self._retry_at = now + (.2 if self.local and now < self._switch_until else 3)
             return
 
         # Fail closed if Sonora disappears between discovery and linking.

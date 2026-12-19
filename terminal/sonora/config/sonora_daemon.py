@@ -334,6 +334,8 @@ class Daemon:
             self.snapshot = snapshot
             self.broadcast(*snapshot)
         if track != self.track:
+            if self.local and self.track and track[0] != self.track[0]:
+                self.wave.stream_changed()
             self.track = track
             self.lyrics = None
             self.cancel((None, "lyrics"))

@@ -121,6 +121,7 @@ class Player:
         self.handler = self.bus.connect("message", self.message)
         self.changed, self.notice = changed, notice
         self.keep = keep
+        self.serial = 0
         self.status = "Stopped"
         try:
             self.load()
@@ -134,8 +135,9 @@ class Player:
         if path.is_symlink() or not path.is_file():
             raise RuntimeError("Berkas lokal tidak tersedia")
         self.pipeline.set_property("uri", path.as_uri())
+        self.serial += 1
         self.meta = {"xesam:title": path.stem, "xesam:url": path.as_uri(),
-                     "xesam:album": path.parent.name, "mpris:trackid": "/local/" + str(self.library.index)}
+                     "xesam:album": path.parent.name, "mpris:trackid": "/local/" + str(self.serial)}
         art = sidecar(path, [stem + ext for stem in (path.stem, "cover", "folder")
                              for ext in (".jpg", ".jpeg", ".png")])
         if art:

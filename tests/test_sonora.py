@@ -2,7 +2,7 @@
 import sys
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "terminal/sonora/config"))
 import sonora_nap
@@ -51,6 +51,21 @@ class SonoraTests(unittest.TestCase):
             self.assertGreater(max(levels[14]), 0)
             wave._spectrum({26}, 2)
             self.assertEqual(list(wave._bands), [26])
+
+    def test_stream_switch_reaps_reader_and_discards_old_pcm(self):
+        wave = Wave()
+        self.addCleanup(wave.close)
+        reader = wave._reader = Mock()
+        wave._pending.extend(b"old")
+        wave._bands[14] = object()
+        with patch("sonora_wave.time.monotonic", return_value=2):
+            wave.stream_changed()
+        reader.kill.assert_called_once()
+        reader.stdout.close.assert_called_once()
+        reader.wait.assert_called_once()
+        self.assertFalse(wave._pending)
+        self.assertFalse(wave._bands)
+        self.assertEqual(wave._retry_at, 2.1)
 
     def test_selected_link_reaches_player(self):
         try:
@@ -107,7 +122,6 @@ class LocalFiles(unittest.TestCase):
 
     def test_idle_shutdown_only_retains_opted_in_active_playback(self):
         from sonora_daemon import Daemon
-        from unittest.mock import patch
         daemon = Mock(local=Mock(keep=True, status="Playing"), shutdown_timer=0)
         with patch("sonora_daemon.GLib.timeout_add") as schedule:
             Daemon.idle_shutdown(daemon)
