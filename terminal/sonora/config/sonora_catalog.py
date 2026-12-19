@@ -1,52 +1,61 @@
 """Headless metadata only. No audio, account changes or player-control API."""
 from contextlib import closing
 import json
-from pathlib import Path
 import sqlite3
-from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
-from gi.repository import GLib
+from gi.repository import Gio, GLib
 
 from sonora_soloist import FLATPAK, URI, IMAGE
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
-
-
 def fetch_cover(player, url):
-    """Keep one complete image. Skip oversized covers instead of resampling."""
-    from concurrent.futures import ThreadPoolExecutor
+    """Read one original image on the existing GLib loop, with no worker or redirects."""
+    from gi.repository import Soup
     if not IMAGE.fullmatch(url):
         return
-    if not hasattr(player, "loader"):
-        player.loader = ThreadPoolExecutor(max_workers=1)
-    if getattr(player, "request", None):
-        player.request.cancel()
+    limit = 8 << 20
+    request = player.request = Gio.Cancellable()
+    message = Soup.Message.new("GET", url)
+    message.add_flags(Soup.MessageFlags.NO_REDIRECT)
+    blob = bytearray()
 
-    def load():
-        with build_opener(ProxyHandler({}), NoRedirect).open(url, timeout=5) as response:
-            blob = response.read((8 << 20)+1)
-            if len(blob) <= 8 << 20 and blob.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
-                return blob
+    def read(stream):
+        stream.read_bytes_async(65536, GLib.PRIORITY_DEFAULT, request, received)
 
-    def publish(task):
-        if player.closed or task is not player.request or task.cancelled() or task.exception():
-            return
-        blob = task.result()
-        if not blob or player.cover != url:
-            return
-        target = player.cache / (url.split("/")[-1] + ".cover")
+    def received(stream, result):
         try:
+            chunk = stream.read_bytes_finish(result).get_data()
+            if request.is_cancelled() or len(blob) + len(chunk) > limit:
+                stream.close(None)
+                return
+            if chunk:
+                blob.extend(chunk)
+                read(stream)
+                return
+            stream.close(None)
+            if player.cover != url or not blob.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
+                return
+            target = player.cache / (url.split("/")[-1] + ".cover")
             target.write_bytes(blob)
-        except OSError:
+        except (GLib.Error, OSError):
+            if not stream.is_closed():
+                stream.close_async(GLib.PRIORITY_DEFAULT, None, None)
             return
         player.art = target
         player.meta["mpris:artUrl"] = target.as_uri()
         player.changed()
 
-    player.request = player.loader.submit(load)
-    player.request.add_done_callback(lambda future: GLib.idle_add(publish, future))
+    def opened(session, result):
+        try:
+            stream = session.send_finish(result)
+            if (request.is_cancelled() or message.get_status() != 200
+                    or message.get_response_headers().get_content_length() > limit):
+                stream.close(None)
+                return
+            read(stream)
+        except GLib.Error:
+            return
+
+    player.session.send_async(message, GLib.PRIORITY_DEFAULT, request, opened)
 
 
 def cached_lyrics(link):

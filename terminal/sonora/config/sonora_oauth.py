@@ -7,12 +7,11 @@ import secrets
 import threading
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
-from urllib.request import Request, build_opener, ProxyHandler
+from urllib.request import HTTPRedirectHandler, Request, build_opener, ProxyHandler
 
 import gi
 from gi.repository import GLib
 from sonora import Choice
-from sonora_catalog import NoRedirect
 from sonora_soloist import URI
 
 REDIRECT = "http://127.0.0.1:8989/login"
@@ -38,6 +37,11 @@ def vault(client=None, refresh=None):
         if not data:
             raise RuntimeError("Gunakan URI atau --catalog-login")
         return json.loads(data)
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
 
 
 def request(url, fields=None, access=None):

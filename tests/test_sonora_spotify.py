@@ -223,3 +223,36 @@ class Lifecycle(unittest.TestCase):
             self.assertEqual(launch()["spotify"], "sonora")
             self.assertIsNone(launch("--desktop")["spotify"])
             self.assertIsNone(launch("--local", tmp)["spotify"])
+
+
+class Artwork(unittest.TestCase):
+    def test_async_cover_is_lossless_and_cancellation_drops_stale_results(self):
+        from gi.repository import Gio, GLib, Soup
+        url = "https://i.scdn.co/image/unit"
+        png = (ROOT / "desktop/alpacasonora.png").read_bytes()
+        for cancelled in (True, False):
+            with tempfile.TemporaryDirectory() as tmp, patch.object(Soup.Message, "new") as message:
+                player = Mock(cache=Path(tmp), meta={}, cover=url)
+                message.return_value.get_status.return_value = 200
+                headers = message.return_value.get_response_headers.return_value
+                headers.get_content_length.return_value = len(png)
+                stream = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(png))
+                player.session.send_finish.return_value = stream
+                catalog.fetch_cover(player, url)
+                callback = player.session.send_async.call_args.args[-1]
+                callback(player.session, None)
+                if cancelled:
+                    player.request.cancel()
+                ctx = GLib.MainContext.default()
+                import time
+                end = time.monotonic()+2
+                while not stream.is_closed() and time.monotonic() < end:
+                    ctx.iteration(False)
+                    time.sleep(.001)
+                self.assertTrue(stream.is_closed())
+                if cancelled:
+                    self.assertFalse(player.meta)
+                    self.assertEqual(list(Path(tmp).iterdir()), [])
+                else:
+                    self.assertEqual(player.art.read_bytes(), png)
+                    self.assertEqual(player.meta["mpris:artUrl"], player.art.as_uri())

@@ -99,7 +99,7 @@ class Player:
         self.position = self.volume = 0
         self.stamp = time.monotonic()
         self.resume = False
-        self.ws = self.art = self.cover = self.process = self.lock = None
+        self.ws = self.art = self.cover = self.process = self.lock = self.request = None
         self.timer = self.watch = 0
         self.session = Soup.Session(timeout=10)
         self.session.set_proxy_resolver(Gio.SimpleProxyResolver.new(None, None))
@@ -246,6 +246,9 @@ class Player:
             if self.art:
                 self.meta["mpris:artUrl"] = self.art.as_uri()
             return
+        if self.request:
+            self.request.cancel()
+            self.request = None
         self.cover = url
         if self.art:
             try:
@@ -330,9 +333,8 @@ class Player:
                 GLib.source_remove(timer)
         if self.ws and self.ws.get_state() == Soup.WebsocketState.OPEN:
             self.ws.close(1000, None)
+        self.set_cover(None)
         self.session.abort()
-        if hasattr(self, "loader"):
-            self.loader.shutdown(wait=False, cancel_futures=True)
         if self.process and self.process.poll() is None:
             self.process.terminate()
             try:
@@ -342,4 +344,3 @@ class Player:
                 self.process.wait()
         if self.lock is not None:
             os.close(self.lock)
-        self.set_cover(None)
