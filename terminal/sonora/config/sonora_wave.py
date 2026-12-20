@@ -15,6 +15,7 @@ from sonora_ipc import config_value
 RATE = 16000
 FRAMES = 2048
 FRAME_BYTES = 4  # signed 16-bit stereo
+PARENT_DEATH = ("/usr/bin/setpriv", "--pdeathsig", "TERM")
 CUMULATIVE = struct.Struct(f"<{FRAMES // 2 + 1}d")
 
 
@@ -49,7 +50,7 @@ class NativeWave:
             self.control = control
             with child:
                 self.process = subprocess.Popen(
-                    ["/usr/bin/setpriv", "--pdeathsig", "TERM", self.binary, *target],
+                    [*PARENT_DEATH, self.binary, *target],
                     stdin=child, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             control.setblocking(False)
             self.deadline = now + 2
@@ -98,7 +99,7 @@ class NativeWave:
 
 
 def _sonora_serial(local=False, spotify_pid=None):
-    result = subprocess.run(["pw-dump", "-N"], stdout=subprocess.PIPE,
+    result = subprocess.run([*PARENT_DEATH, "pw-dump", "-N"], stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, timeout=2, check=True)
     for node in json.loads(result.stdout):
         if node.get("type") != "PipeWire:Interface:Node":
@@ -182,9 +183,8 @@ class Wave:
         # Fail closed if Sonora disappears between discovery and linking.
         props = {"node.dont-fallback": True, "node.dont-reconnect": True,
                  "node.dont-move": True, "node.passive": True}
-        guard = ["/usr/bin/setpriv", "--pdeathsig", "TERM"] if self.spotify_pid else []
         self._reader = subprocess.Popen(
-            [*guard, "pw-record", "--target", str(serial), "--properties", json.dumps(props),
+            [*PARENT_DEATH, "pw-record", "--target", str(serial), "--properties", json.dumps(props),
              "--raw", "--format", "s16", "--rate", str(RATE), "--channels", "2",
              "--latency", "40ms", "-"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,

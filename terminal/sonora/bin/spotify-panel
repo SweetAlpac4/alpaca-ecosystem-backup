@@ -281,7 +281,7 @@ class Panel:
             self.event_loop(screen, reader)
         finally:
             signal.set_wakeup_fd(wakeup)
-            signal.signal(signal.SIGWINCH, handler)
+            signal.signal(signal.SIGWINCH, signal.SIG_DFL if handler is None else handler)
             os.close(reader)
             os.close(writer)
 
