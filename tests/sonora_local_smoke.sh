@@ -2,13 +2,14 @@
 # Optional Linux integration test with a private bus, audio server and null sink.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for tool in dbus-run-session pipewire pipewire-pulse wireplumber pw-cli pw-dump pw-record tmux gdbus; do
+for tool in dbus-run-session pipewire pipewire-pulse wireplumber pw-cli pw-dump pw-record pw-top tmux gdbus; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 1; }
 done
 work=$(mktemp -d /tmp/sonora-smoke.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 ./restore.py --home "$work" --only sonora >/dev/null
 export HOME=$work XDG_RUNTIME_DIR=$work/run
+export SONORA_MEMORY_SCRIPT="$PWD/tests/sonora_local_memory.py"
 unset DISPLAY WAYLAND_DISPLAY TMUX TMUX_PANE XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME \
       PULSE_SERVER PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR PULSE_RUNTIME_PATH
 mkdir -m700 -p "$work/run" "$work/.config/wireplumber/wireplumber.conf.d" "$work/music"
@@ -59,6 +60,10 @@ pipewire-pulse >pulse.log 2>&1 & pulse=$!
 sleep 1
 pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=alpaca_fixture media.class=Audio/Sink object.linger=true audio.position=[ FL FR ] }'
 sleep 1
+if [[ -n ${SONORA_MEMORY_SECONDS:-} ]]; then
+    /usr/bin/python3 "$SONORA_MEMORY_SCRIPT" "$HOME/music" "$SONORA_MEMORY_SECONDS"
+    exit
+fi
 wait_for() {
     for i in {1..100}; do
         if mux capture-pane -p -t :0 | grep -Fq "$1"; then return; fi
@@ -84,6 +89,12 @@ wait_for alpha
 mux send-keys Space
 wait_for 'Fixture lyrics'
 "$panel" --remote status | python3 -c 'import json, sys; assert json.load(sys.stdin)["PlaybackStatus"] == "Playing"'
+"$panel" --remote diagnostics | python3 -c '
+import json, sys
+info = json.load(sys.stdin)
+assert info["sample_rate_hz"] == 48000 and info["format"] == "S16LE", info
+assert info["channels"] == 2 and "alpaca_fixture" in info["sinks"], info
+assert info["xruns_and_errors"] >= 0 and info["buffer_period_ms"] > 0, info'
 "$panel" --sleep 30 | grep -q '"sleep_seconds": 30'
 "$panel" --sleep 0 | grep -q '"sleep_seconds": 0'
 "$panel" --remote pause
