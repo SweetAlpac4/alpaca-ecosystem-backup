@@ -90,7 +90,9 @@ class RuntimeTests(unittest.TestCase):
             try:
                 if path.read_text().split()[2] == "Z":
                     break
-            except FileNotFoundError:
+            # procfs can report ESRCH when the task exits after open()
+            # succeeds but before read() obtains its stat data.
+            except (FileNotFoundError, ProcessLookupError):
                 break
             time.sleep(.01)
         else:
