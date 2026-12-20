@@ -16,7 +16,7 @@ import time
 
 sys.path.insert(0, str(Path.home() / ".config/pinfetch"))
 sys.path.insert(0, str(Path.home() / ".local/share/kitty-pinfetch"))
-from sonora_ipc import connect, encode, NOT_RUNNING
+from sonora_ipc import connect, encode, NOT_RUNNING, REMOTE
 from sonora_ui import View
 
 
@@ -355,6 +355,29 @@ def main(screen):
         panel.close()
 
 
+def remote(action):
+    try:
+        with connect(start=False) as sock:
+            sock.settimeout(3)
+            sock.sendall(encode("lyrics", False) + encode("remote", action))
+            with sock.makefile("rb") as stream:
+                for line in iter(lambda: stream.readline(4 * 1024 * 1024 + 1), b""):
+                    message = json.loads(line)
+                    if message[0] != "remote":
+                        continue
+                    _, ok, result = message
+                    if not ok:
+                        print(result, file=sys.stderr)
+                        return 1
+                    if result is not None:
+                        print(json.dumps(result, ensure_ascii=False))
+                    return 0
+    except (OSError, ValueError):
+        pass
+    print("Sesi Sonora tidak tersedia. Jalankan panel atau sambungkan kembali.", file=sys.stderr)
+    return 1
+
+
 def default_profile():
     base = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
     try:
@@ -378,6 +401,8 @@ if __name__ == "__main__":
         source.add_argument("--spotify-sonora", action="store_const", const="sonora", dest="spotify",
                             help="Soloist dengan pairing Sonora Flatpak yang sudah ditutup")
         source.add_argument("--desktop", action="store_true", help="Ikuti desktop, buka dengan tombol o")
+        source.add_argument("--remote", choices=("status", *REMOTE), metavar="PERINTAH",
+                            help="Kendalikan sesi aktif: status, play, pause, toggle, next, previous, stop")
         source.add_argument("--catalog-login", action="store_true", help="Izin baca katalog dengan PKCE")
         parser.add_argument("--jukebox", action="store_true", help="Pakai callback PKCE Alpi’s Jukebox")
         source.add_argument("--local", type=Path, metavar="FOLDER", help="Putar audio lokal tanpa GUI")
@@ -385,6 +410,10 @@ if __name__ == "__main__":
         opts = parser.parse_args()
         if opts.jukebox and not opts.catalog_login:
             parser.error("--jukebox memerlukan --catalog-login")
+        if opts.remote:
+            if opts.keep_playing:
+                parser.error("--remote tidak menerima --keep-playing")
+            raise SystemExit(remote(opts.remote))
         spotify = opts.spotify
         if not (opts.local or opts.desktop or opts.catalog_login or spotify):
             spotify = default_profile()

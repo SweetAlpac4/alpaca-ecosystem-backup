@@ -12,7 +12,7 @@ import time
 
 from gi.repository import Gio, GLib, GLibUnix
 import sonora
-from sonora_ipc import NOT_RUNNING, config_value, encode, performance_profile
+from sonora_ipc import NOT_RUNNING, REMOTE, config_value, encode, performance_profile
 from sonora_wave import Wave
 
 BUS_NAME = "org.mpris.MediaPlayer2.sonora"
@@ -220,8 +220,34 @@ class Daemon:
             self.wave.local = False
             self.wave.spotify_pid = None
 
+    def remote(self, client, action):
+        if action not in REMOTE and action != "status":
+            client.send("remote", False, "Perintah remote tidak dikenal")
+            return
+        if not self.snapshot[1]:
+            client.send("remote", False, NOT_RUNNING)
+            return
+        if action == "status":
+            state = self.backend.snapshot() if self.backend else {
+                "PlaybackStatus": self.snapshot[3], "Position": self.snapshot[4],
+                "Metadata": self.snapshot[5]}
+            client.send("remote", True, state)
+            return
+        try:
+            if self.backend:
+                self.backend.control(REMOTE[action])
+            else:
+                sonora.call(self.bus, sonora.PLAYER, REMOTE[action])
+        except (GLib.Error, RuntimeError, OSError):
+            client.send("remote", False, "Sonora tidak menerima perintah")
+        else:
+            client.send("remote", True, None)
+        self.changed()
+
     def command(self, client, name, *args):
-        if name == "local":
+        if name == "remote" and len(args) == 1 and isinstance(args[0], str):
+            self.remote(client, args[0])
+        elif name == "local":
             self.start_local(client, *args)
         elif name == "spotify" and len(args) == 2 and all(type(a) is bool for a in args):
             self.start_spotify(client, *args)

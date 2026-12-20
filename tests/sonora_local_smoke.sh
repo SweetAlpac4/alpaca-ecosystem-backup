@@ -74,10 +74,20 @@ import json, sys
 print(sum((n.get("info") or {}).get("props", {}).get("media.class") == "Stream/Output/Audio"
           for n in json.load(sys.stdin)))'
 }
+if "$panel" --remote status; then
+    echo "Unexpected remote success without a session" >&2
+    exit 1
+fi
+test ! -e "$XDG_RUNTIME_DIR/pinfetch-$(id -u)/sonora.sock"
 mux new-session -d -x 47 -y 28 "$panel" --local "$HOME/music" --keep-playing
 wait_for alpha
 mux send-keys Space
 wait_for 'Fixture lyrics'
+"$panel" --remote status | python3 -c 'import json, sys; assert json.load(sys.stdin)["PlaybackStatus"] == "Playing"'
+"$panel" --remote pause
+wait_for Dijeda
+"$panel" --remote play
+wait_for Memutar
 mux send-keys v
 wait_for '▁▁'
 mux new-window -d "$panel"
