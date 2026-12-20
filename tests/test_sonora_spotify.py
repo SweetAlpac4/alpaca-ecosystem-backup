@@ -272,6 +272,26 @@ class Catalog(unittest.TestCase):
 
 
 class Lifecycle(unittest.TestCase):
+    def test_close_releases_websocket_handlers_and_aborts_session(self):
+        from gi.repository import Soup
+        player = solo.Player.__new__(solo.Player)
+        player.closed = False
+        player.timer = player.watch = 0
+        player.cancel, player.set_cover = Mock(), Mock()
+        player.lock = player.process = None
+        session = player.session = Mock()
+        ws = session.websocket_connect_finish.return_value
+        ws.get_state.return_value = Soup.WebsocketState.OPEN
+        ws.connect.side_effect = [7, 8]
+        player.connected(session, None)
+        player.close()
+        player.close()
+        self.assertIsNone(player.ws)
+        self.assertIsNone(player.session)
+        self.assertEqual([call.args[0] for call in ws.disconnect.call_args_list], [7, 8])
+        ws.close.assert_called_once_with(1000, None)
+        session.abort.assert_called_once_with()
+
     def test_reuse_live_shared_player(self):
         from sonora_daemon import Daemon
         daemon = Mock(backend=Mock(shared=True, keep=False))

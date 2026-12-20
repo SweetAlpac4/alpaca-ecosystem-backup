@@ -101,6 +101,7 @@ class Player:
         self.resume = False
         self.ws = self.art = self.cover = self.process = self.lock = self.request = None
         self.timer = self.watch = 0
+        self.ws_handlers = ()
         self.session = Soup.Session(timeout=10)
         self.session.set_proxy_resolver(Gio.SimpleProxyResolver.new(None, None))
         self.cancel = Gio.Cancellable()
@@ -166,16 +167,23 @@ class Player:
         return False
 
     def connected(self, session, result):
-        if self.closed:
-            return
         try:
-            self.ws = session.websocket_connect_finish(result)
+            ws = session.websocket_connect_finish(result)
         except GLib.Error:
-            self.failed("WebSocket Soloist gagal")
+            if not self.closed:
+                self.failed("WebSocket Soloist gagal")
             return
-        self.ws.set_max_incoming_payload_size(2 << 20)
-        self.ws.connect("message", self.message)
-        self.ws.connect("closed", lambda *_: None if self.closed else self.failed("Soloist terputus"))
+        if self.closed:
+            ws.close(1000, None)
+            return
+        self.ws = ws
+        ws.set_max_incoming_payload_size(2 << 20)
+        self.ws_handlers = (ws.connect("message", self.message),
+                            ws.connect("closed", self.disconnected))
+
+    def disconnected(self, *_):
+        if not self.closed:
+            self.failed("Soloist terputus")
 
     def send(self, command, **params):
         if not self.ws or not self.logged_in or self.ws.get_state() != Soup.WebsocketState.OPEN:
@@ -334,10 +342,17 @@ class Player:
         for timer in (self.timer, self.watch):
             if timer:
                 GLib.source_remove(timer)
-        if self.ws and self.ws.get_state() == Soup.WebsocketState.OPEN:
-            self.ws.close(1000, None)
+        if self.ws:
+            ws, self.ws = self.ws, None
+            for handler in self.ws_handlers:
+                ws.disconnect(handler)
+            self.ws_handlers = ()
+            if ws.get_state() == Soup.WebsocketState.OPEN:
+                ws.close(1000, None)
+        self.upcoming = ()
         self.set_cover(None)
         self.session.abort()
+        self.session = None
         if self.process and self.process.poll() is None:
             self.process.terminate()
             try:
