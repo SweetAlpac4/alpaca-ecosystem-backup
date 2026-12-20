@@ -41,6 +41,12 @@ for name, hz in (("alpha", 440), ("beta", 880)):
             output.writeframes(second)
 (root / "alpha.lrc").write_text("[00:00.00]Fixture lyrics")
 (root / "list.m3u").write_text("beta.wav\nalpha.wav\n")
+short = Path.home() / "short"
+short.mkdir()
+for name in ("one", "two"):
+    with wave.open(str(short / (name + ".wav")), "wb") as output:
+        output.setparams((2, 2, 48000, 0, "NONE", ""))
+        output.writeframes(second)
 PY
 dbus-run-session -- bash -eu <<'SESSION'
 cd "$HOME"
@@ -73,6 +79,19 @@ wait_for() {
     echo "Timed out waiting for $1" >&2
     exit 1
 }
+wait_mode() {
+    for i in {1..40}; do
+        if "$panel" --remote status | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+raise SystemExit((str(s["Shuffle"]), s["LoopStatus"]) != tuple(sys.argv[1:]))' "$1" "$2"; then
+            return
+        fi
+        sleep .05
+    done
+    echo "Timed out waiting for Shuffle=$1 LoopStatus=$2" >&2
+    exit 1
+}
 streams() {
     pw-dump -N | python3 -c '
 import json, sys
@@ -99,6 +118,25 @@ assert info["xruns_and_errors"] >= 0 and info["buffer_period_ms"] > 0, info'
 "$panel" --sleep 0 | grep -q '"sleep_seconds": 0'
 "$panel" --remote pause
 wait_for Dijeda
+wait_for '1 Ulang satu'
+mux send-keys S 1
+wait_mode True Track
+gdbus call --session --dest org.mpris.MediaPlayer2.AlpacaSonora \
+    --object-path /org/mpris/MediaPlayer2 --method org.freedesktop.DBus.Properties.Get \
+    org.mpris.MediaPlayer2.Player LoopStatus | grep -q Track
+gdbus call --session --dest org.mpris.MediaPlayer2.AlpacaSonora \
+    --object-path /org/mpris/MediaPlayer2 --method org.freedesktop.DBus.Properties.Set \
+    org.mpris.MediaPlayer2.Player Shuffle '<false>' >/dev/null
+wait_mode False Track
+gdbus call --session --dest org.mpris.MediaPlayer2.AlpacaSonora \
+    --object-path /org/mpris/MediaPlayer2 --method org.freedesktop.DBus.Properties.Set \
+    org.mpris.MediaPlayer2.Player LoopStatus "<'Playlist'>" >/dev/null
+wait_mode False Playlist
+"$panel" --remote shuffle-on
+wait_mode True Playlist
+mux send-keys 0
+wait_mode False None
+"$panel" --remote status | python3 -c 'import json, sys; assert json.load(sys.stdin)["PlaybackStatus"] == "Paused"'
 "$panel" --remote play
 wait_for Memutar
 "$panel" --sleep 1 | grep -q '"sleep_seconds": 1'
@@ -119,7 +157,17 @@ wait_for beta
 mux send-keys Left
 wait_for alpha
 mux send-keys p
-wait_for list
+wait_for '› list'
+wait_for 'S Putar acak'
+mux send-keys S
+wait_mode True None
+mux send-keys p
+wait_for '› list'
+mux send-keys 0
+wait_mode False None
+wait_for beta
+mux send-keys p
+wait_for '› list'
 mux send-keys Enter
 wait_for beta
 mux send-keys /
@@ -151,6 +199,27 @@ sleep 2
 test "$(streams)" = 0
 test ! -S "$XDG_RUNTIME_DIR/pinfetch-$(id -u)/sonora.sock"
 test ! -e "$HOME/.local/share/alpaca-sonora/listening.sqlite3"
+# Real GStreamer EOS should restart the same track, allow an explicit skip,
+# then wrap the whole queue and finally stop when both options are reset.
+"$panel" --local "$HOME/short" --headless
+"$panel" --remote repeat-one
+sleep 1.25
+"$panel" --remote status | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+assert s["PlaybackStatus"] == "Playing" and s["Metadata"]["xesam:title"] == "one", s
+assert int(s["Metadata"]["mpris:trackid"].split("/")[-1]) > 1, s'
+"$panel" --remote next
+"$panel" --remote repeat-all
+sleep 1.25
+"$panel" --remote status | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+assert s["PlaybackStatus"] == "Playing" and s["Metadata"]["xesam:title"] == "one", s'
+"$panel" --remote sequential
+sleep 3.5
+test "$(streams)" = 0
+test ! -S "$XDG_RUNTIME_DIR/pinfetch-$(id -u)/sonora.sock"
 install -d -m 700 "$HOME/.config/alpaca-sonora"
 printf '%s\n' on > "$HOME/.config/alpaca-sonora/resume-local"
 printf '%s\n' on > "$HOME/.config/alpaca-sonora/listening-stats"
@@ -175,5 +244,5 @@ assert status["Metadata"]["xesam:title"] == "beta" and status["Position"] >= 2_0
 sleep 2
 test "$(streams)" = 0
 test ! -S "$XDG_RUNTIME_DIR/pinfetch-$(id -u)/sonora.sock"
-echo "Sonora local playback, MPRIS, queue and cleanup passed."
+echo "Sonora local playback, modes, MPRIS, queue and cleanup passed."
 SESSION
