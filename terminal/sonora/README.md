@@ -16,13 +16,16 @@ Pilih sumber sesuai musik yang ingin kamu putar. Panel berbagi satu daemon lewat
 
 Untuk pemasangan pertama, siapkan [paket Ubuntu sesuai sumber audio](../../REQUIREMENTS.md#sonora) dan jalankan `./restore.py --only sonora`. Tambahkan [Pinfetch](../pinfetch/) untuk sampul album dan panel kanan otomatis di Ghostty.
 
-Jika kedua modul sudah terpasang, jeda pemutaran lokal, tutup semua panel musik dan tunggu dua detik. Dari akar repo jalankan perintah berikut, lalu buka tab baru. Konfigurasi tmux, Ghostty, Zsh dan gambar yang ada tetap dipakai.
+Untuk memperbarui instalasi Sonora, jeda pemutaran, tutup semua panel musik dan tunggu dua detik. Jalankan perintah berikut dari akar checkout di branch `main`, lalu buka sesi Sonora baru.
 
 ```sh
-./restore.py --only pinfetch sonora --runtime-only
+git pull --ff-only origin main
+./restore.py --only sonora --runtime-only
 ```
 
-[Audit headless, hasil benchmark, dan rollback](../../docs/sonora-headless-audit.md) · [Riwayat pengukuran terminal](../../docs/terminal-performance.md)
+Gunakan `./restore.py --only pinfetch sonora --runtime-only` jika ingin memperbarui runtime kedua modul sekaligus. Installer mencadangkan runtime lama dan memakai konfigurasi pengguna yang sudah ada. Untuk memperbarui binary visualizer Rust, ikuti langkah build di bawah.
+
+[Benchmark Spotify live](../../docs/sonora-spotify-live-ab.md) · [Audit headless dan rollback](../../docs/sonora-headless-audit.md) · [Riwayat pengukuran terminal](../../docs/terminal-performance.md)
 
 Ikon kucing dan radio untuk pengontrol media GNOME berasal dari `alpacasonora.desktop` dan `alpacasonora.png` di direktori data pengguna. Identitas MPRIS ini dipakai untuk Spotify headless dan musik lokal. Jika masih terlihat ikon lama setelah pembaruan, tutup semua panel, hentikan pemutaran yang ditinggalkan berjalan dan buka kembali panel. Konfigurasi ekstensi GNOME tidak perlu diubah.
 
