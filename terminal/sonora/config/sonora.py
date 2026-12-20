@@ -1,6 +1,7 @@
 """Sonora remote controls and the picker data exposed by its Flatpak CLI."""
 
 from contextlib import closing
+from itertools import islice
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -88,15 +89,15 @@ def _cached_lines(track_id):
     cache = Path.home() / ".var/app" / APP_ID / "cache/sonora/cache.sqlite"
     try:
         with closing(sqlite3.connect(cache.as_uri() + "?mode=ro", uri=True, timeout=0.1)) as db:
-            row = db.execute("SELECT value FROM lyrics WHERE key=?",
-                             (f"spotify:{track_id}:lyrics",)).fetchone()
+            row = db.execute("SELECT value FROM lyrics WHERE key=? AND length(CAST(value AS BLOB))<=?",
+                             (f"spotify:{track_id}:lyrics", 1 << 20)).fetchone()
         if row:
-            for hit in json.loads(row[0])["hits"]:
-                lines = hit["lyrics"].get("Synced", {}).get("lines", [])
-                for line in lines:
-                    text = line["text"]
-                    if text and not _letter_spaced(text):
-                        yield text
+            hits = json.loads(row[0])["hits"]
+            lines = (line for hit in hits for line in hit["lyrics"].get("Synced", {}).get("lines", []))
+            for line in islice(lines, 4096):
+                text = line["text"]
+                if text and not _letter_spaced(text):
+                    yield text
     except (sqlite3.Error, ValueError, TypeError, KeyError, AttributeError):
         # The cache is optional and its schema is owned by Sonora.
         return

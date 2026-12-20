@@ -13,6 +13,7 @@ gi.require_version("Soup", "3.0")
 from gi.repository import Gio, GLib, Soup
 
 import sonora
+from sonora_ipc import config_value
 
 FLATPAK = Path.home() / ".var/app" / sonora.APP_ID
 ROOT = FLATPAK / "data/sonora"
@@ -37,6 +38,20 @@ def private(path, create=True):
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
         raise RuntimeError("Direktori Soloist harus privat (0700)")
     return path
+
+
+def audio_cache(root):
+    """Resolve the Soloist-supported cache limit and optional private location."""
+    size = os.getenv("SONORA_AUDIO_CACHE_MB") or config_value("audio-cache-mb")
+    if size and size not in ("100", "128", "256", "512"):
+        raise RuntimeError("Cache audio Soloist menerima 100, 128, 256 atau 512 MB")
+    location = os.getenv("SONORA_AUDIO_CACHE_DIR") or config_value("audio-cache-dir", 4096)
+    if not location:
+        return root / "audio", size or "512"
+    folder = Path(location).expanduser()
+    if not folder.is_absolute():
+        raise RuntimeError("Direktori cache audio harus berupa jalur absolut")
+    return private(folder), size or "512"
 
 
 def owns_listener(pid, port):
@@ -95,12 +110,13 @@ class Player:
         self.changed, self.notice, self.failed = changed, notice, failed
         self.closed = self.active = self.logged_in = False
         self.status, self.note = "Stopped", "Menghubungkan Soloist…"
-        self.meta, self.options, self.upcoming = {}, {}, []
+        self.meta, self.options, self.upcoming = {}, {}, ()
         self.position = self.volume = 0
         self.stamp = time.monotonic()
         self.resume = False
         self.ws = self.art = self.cover = self.process = self.lock = self.request = None
         self.timer = self.watch = 0
+        self.ws_handlers = ()
         self.session = Soup.Session(timeout=10)
         self.session.set_proxy_resolver(Gio.SimpleProxyResolver.new(None, None))
         self.cancel = Gio.Cancellable()
@@ -125,12 +141,13 @@ class Player:
             for image in self.cache.glob("*.cover"):
                 if image.stem.isalnum():
                     image.unlink(missing_ok=True)
+            cache_path, cache_size = audio_cache(self.cache)
             env = dict(os.environ, PIPEWIRE_REMOTE="sonora-soloist-uses-pulseaudio")
             for key in ("DISPLAY", "WAYLAND_DISPLAY", "SOLOIST_API_KEY"):
                 env.pop(key, None)
             self.process = subprocess.Popen(
                 ["/usr/bin/setpriv", "--pdeathsig", "TERM", str(exe), "--data-dir", str(data),
-                 "--cache-dir", str(self.cache/"audio"), "--cache-size", "512",
+                 "--cache-dir", str(cache_path), "--cache-size", cache_size,
                  "--device-name", DEVICE, "--ws", "127.0.0.1:0"],
                 start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, env=env)
@@ -166,16 +183,23 @@ class Player:
         return False
 
     def connected(self, session, result):
-        if self.closed:
-            return
         try:
-            self.ws = session.websocket_connect_finish(result)
+            ws = session.websocket_connect_finish(result)
         except GLib.Error:
-            self.failed("WebSocket Soloist gagal")
+            if not self.closed:
+                self.failed("WebSocket Soloist gagal")
             return
-        self.ws.set_max_incoming_payload_size(2 << 20)
-        self.ws.connect("message", self.message)
-        self.ws.connect("closed", lambda *_: None if self.closed else self.failed("Soloist terputus"))
+        if self.closed:
+            ws.close(1000, None)
+            return
+        self.ws = ws
+        ws.set_max_incoming_payload_size(2 << 20)
+        self.ws_handlers = (ws.connect("message", self.message),
+                            ws.connect("closed", self.disconnected))
+
+    def disconnected(self, *_):
+        if not self.closed:
+            self.failed("Soloist terputus")
 
     def send(self, command, **params):
         if not self.ws or not self.logged_in or self.ws.get_state() != Soup.WebsocketState.OPEN:
@@ -203,7 +227,7 @@ class Player:
             was_active = self.active
             self.active = self.logged_in and msg.get("is_active", self.active) is True
             if not self.active:
-                self.meta, self.upcoming, self.status = {}, [], "Stopped"
+                self.meta, self.upcoming, self.status = {}, (), "Stopped"
                 self.position = 0
                 self.set_cover(None)
             elif not was_active:
@@ -219,7 +243,13 @@ class Player:
                 self.changed()
             return
         if kind == "queue_changed":
-            self.upcoming = [entry["item"] for entry in msg["upcoming"][:100] if entry.get("item")]
+            choices = []
+            for entry in msg["upcoming"][:100]:
+                meta, _ = metadata(entry.get("item") or {})
+                if meta:
+                    choices.append(sonora.Choice(meta["xesam:title"], ", ".join(meta["xesam:artist"]),
+                                                 meta["xesam:url"]))
+            self.upcoming = tuple(choices)
             return
         if kind in ("track_changed", "playback_state"):
             self.meta, cover = metadata(msg.get("item") or {})
@@ -273,17 +303,12 @@ class Player:
         if self.shared:
             cached = cached_lyrics(link)
             if cached["lines"]:
-                return cached
+                return dict(cached, cacheable=True)
         return independent_lyrics(dict(self.meta), link, cancelled)
 
     def choices(self, mode, query, cancelled=None):
         if not query and mode == "song":
-            results = []
-            for item in self.upcoming:
-                m, _ = metadata(item)
-                if m:
-                    results.append(sonora.Choice(m["xesam:title"], ", ".join(m["xesam:artist"]), m["xesam:url"]))
-            return results
+            return self.upcoming
         link = uri(query)
         if link:
             return [sonora.Choice(link, "Spotify", link)]
@@ -333,10 +358,17 @@ class Player:
         for timer in (self.timer, self.watch):
             if timer:
                 GLib.source_remove(timer)
-        if self.ws and self.ws.get_state() == Soup.WebsocketState.OPEN:
-            self.ws.close(1000, None)
+        if self.ws:
+            ws, self.ws = self.ws, None
+            for handler in self.ws_handlers:
+                ws.disconnect(handler)
+            self.ws_handlers = ()
+            if ws.get_state() == Soup.WebsocketState.OPEN:
+                ws.close(1000, None)
+        self.upcoming = ()
         self.set_cover(None)
         self.session.abort()
+        self.session = None
         if self.process and self.process.poll() is None:
             self.process.terminate()
             try:

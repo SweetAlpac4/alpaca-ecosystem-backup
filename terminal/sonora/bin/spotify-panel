@@ -16,7 +16,7 @@ import time
 
 sys.path.insert(0, str(Path.home() / ".config/pinfetch"))
 sys.path.insert(0, str(Path.home() / ".local/share/kitty-pinfetch"))
-from sonora_ipc import connect, encode, NOT_RUNNING
+from sonora_ipc import connect, encode, NOT_RUNNING, REMOTE
 from sonora_ui import View
 
 
@@ -36,7 +36,7 @@ class Panel:
         self.levels = []
         self.socket = None
         self.sequence = 0
-        self.playback = 0
+        self.playback = self.position = 0
         self.online = False
         self.status = ""
         self.status_note = NOT_RUNNING
@@ -51,6 +51,7 @@ class Panel:
         self.starts = []
         self.line_index = 0
         self.lyric_note = ""
+        self.wants_lyrics = False
         self.reconnect_at = 0
 
     def notify(self, message):
@@ -64,6 +65,7 @@ class Panel:
         self.reconnect_at = time.monotonic() + .25
         self.width = 0
         self.levels = []
+        self.wants_lyrics = False
         self.online = False
         self.status = ""
         self.status_note = NOT_RUNNING
@@ -102,6 +104,7 @@ class Panel:
                 self.lines = []
                 self.starts = []
                 self.line_index = 0
+                self.levels = []
                 self.lyric_note = "Memuat lirik…"
         elif name == "lyrics":
             self.lyrics(args[0])
@@ -227,64 +230,113 @@ class Panel:
                     return action
         return None
 
+    def input(self, screen):
+        for _ in range(64):
+            try:
+                key = screen.get_wch()
+                key = self.mouse() if key == curses.KEY_MOUSE else KEYS.get(key, key)
+            except curses.error:
+                return False, False
+            if key == "q" and not self.mode:
+                if os.getenv("PINFETCH_GHOSTTY") == "1" and os.getenv("TMUX_PANE"):
+                    subprocess.run(["tmux", "display-message", "-d", "3500",
+                                    "Buka panel Sonora lagi dengan Ctrl+b lalu Shift+s"],
+                                   stderr=subprocess.DEVNULL)
+                return True, False
+            self.handle(key)
+        return False, True
+
+    def read_socket(self):
+        data = self.socket.recv(65536)
+        if not data:
+            raise ConnectionError("Sonora IPC")
+        self.buffer.extend(data)
+        if len(self.buffer) > 4 * 1024 * 1024 + 65536:
+            raise ConnectionError("Sonora IPC")
+        *lines, self.buffer = self.buffer.split(b"\n")
+        # Keep the newest frame per width within the read. Flush it before a
+        # control/status event so the resulting state respects wire order.
+        wave = None
+        for line in lines:
+            message = json.loads(line)
+            if message[0] == "wave":
+                if message[1] == self.width:
+                    wave = message
+            else:
+                if wave:
+                    self.receive(*wave)
+                    wave = None
+                self.receive(*message)
+        if wave:
+            self.receive(*wave)
+
     def run(self, screen):
         screen.nodelay(True)
-        next_frame = 0
+        # SIGWINCH can arrive with no bytes on stdin (including a tmux resize).
+        # Feed it into select without a periodic resize/read probe.
+        reader, writer = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+        handler = signal.signal(signal.SIGWINCH, lambda *_: None)
+        wakeup = signal.set_wakeup_fd(writer)
+        try:
+            self.event_loop(screen, reader)
+        finally:
+            signal.set_wakeup_fd(wakeup)
+            signal.signal(signal.SIGWINCH, signal.SIG_DFL if handler is None else handler)
+            os.close(reader)
+            os.close(writer)
+
+    def event_loop(self, screen, resize):
+        ready = []
         while True:
             now = time.monotonic()
+            if resize in ready:
+                os.read(resize, 4096)
+                cols, rows = os.get_terminal_size(0)
+                if curses.is_term_resized(rows, cols):
+                    curses.resizeterm(rows, cols)
+            if self.socket in ready:
+                try:
+                    self.read_socket()
+                except (OSError, ValueError, KeyError, TypeError, IndexError):
+                    self.disconnect()
             if not self.socket and now >= self.reconnect_at:
                 try:
                     self.socket = connect()
                     self.buffer = bytearray()
+                    self.send("lyrics", False)
                     if local_dir:
                         self.send("local", local_dir, keep_playing)
                     elif spotify:
                         self.send("spotify", spotify == "sonora", keep_playing)
                 except OSError:
                     self.reconnect_at = now + 1
+            quit_panel, buffered = self.input(screen) if 0 in ready or resize in ready else (False, False)
+            if quit_panel:
+                return
+            now = time.monotonic()
             if now >= self.notice_until:
                 self.notice = ""
-            if now >= next_frame:
-                self.position = max(0, self.playback)
-                if self.status == "Playing":
-                    self.position += int((now - self.stamp) * 1_000_000)
-                if self.width and (not self.wave_view or self.mode or self.status != "Playing"
-                                   or screen.getmaxyx()[0] < 11):
-                    self.sample(0)
-                self.view.draw(self)
-                next_frame = (int(now * 5) + 1) / 5
-            readers = [0, self.socket] if self.socket else [0]
-            ready, _, _ = select.select(readers, [], [], max(0, next_frame - time.monotonic()))
-            if self.socket in ready:
-                try:
-                    data = self.socket.recv(65536)
-                    if not data:
-                        self.disconnect()
-                    else:
-                        self.buffer.extend(data)
-                        if len(self.buffer) > 4 * 1024 * 1024 + 65536:
-                            raise ConnectionError("Sonora IPC")
-                        while b"\n" in self.buffer:
-                            line, _, self.buffer = self.buffer.partition(b"\n")
-                            self.receive(*json.loads(line))
-                        next_frame = 0
-                except (OSError, ValueError, KeyError, TypeError, IndexError):
-                    self.disconnect()
-            if 0 not in ready and ready:
-                continue
-            try:
-                key = screen.get_wch()
-                key = self.mouse() if key == curses.KEY_MOUSE else KEYS.get(key, key)
-            except curses.error:
-                continue
-            if key == "q" and not self.mode:
-                if os.getenv("PINFETCH_GHOSTTY") == "1" and os.getenv("TMUX_PANE"):
-                    subprocess.run(["tmux", "display-message", "-d", "3500",
-                                    "Buka panel Sonora lagi dengan Ctrl+b lalu Shift+s"],
-                                   stderr=subprocess.DEVNULL)
-                return
-            self.handle(key)
-            next_frame = 0
+            self.position = self.playback
+            if self.status == "Playing":
+                self.position += int((now - self.stamp) * 1_000_000)
+            self.position = max(0, self.position)
+            self.view.draw(self, now)
+            lyrics = self.view.lyric_region is not None
+            if self.wants_lyrics != lyrics:
+                self.wants_lyrics = lyrics
+                self.send("lyrics", lyrics)
+            if self.width and not (self.view.wave_region and self.status == "Playing"):
+                self.sample(0)
+            deadline = self.view.next_redraw(self, now)
+            if self.notice:
+                deadline = min(deadline, self.notice_until)
+            if not self.socket:
+                deadline = min(deadline, self.reconnect_at)
+            readers = [0, resize, self.socket] if self.socket else [0, resize]
+            delay = None if deadline == float("inf") else max(0, deadline - time.monotonic())
+            ready, _, _ = select.select(readers, [], [], 0 if buffered else delay)
+            if buffered and 0 not in ready:
+                ready.append(0)
 
     def close(self):
         self.disconnect()
@@ -301,6 +353,42 @@ def main(screen):
         panel.run(screen)
     finally:
         panel.close()
+
+
+def remote(*message_request, start=False):
+    try:
+        timeout = 8 if start else 3
+        with connect(start=start) as sock:
+            sock.settimeout(timeout)
+            sock.sendall(encode("lyrics", False) + encode(*message_request))
+            deadline = time.monotonic() + timeout
+            with sock.makefile("rb") as stream:
+                while (remaining := deadline - time.monotonic()) > 0:
+                    sock.settimeout(remaining)
+                    line = stream.readline(4 * 1024 * 1024 + 1)
+                    if not line:
+                        break
+                    message = json.loads(line)
+                    if message[0] != "remote":
+                        continue
+                    _, ok, result = message
+                    if not ok:
+                        print(result, file=sys.stderr)
+                        return 1
+                    if message_request == ("remote", "diagnostics"):
+                        from sonora_audio import diagnostics
+                        try:
+                            result = diagnostics(*result)
+                        except RuntimeError as error:
+                            print(error, file=sys.stderr)
+                            return 1
+                    if result is not None:
+                        print(json.dumps(result, ensure_ascii=False))
+                    return 0
+    except (OSError, ValueError):
+        pass
+    print("Sesi Sonora tidak tersedia. Jalankan panel atau sambungkan kembali.", file=sys.stderr)
+    return 1
 
 
 def default_profile():
@@ -326,13 +414,36 @@ if __name__ == "__main__":
         source.add_argument("--spotify-sonora", action="store_const", const="sonora", dest="spotify",
                             help="Soloist dengan pairing Sonora Flatpak yang sudah ditutup")
         source.add_argument("--desktop", action="store_true", help="Ikuti desktop, buka dengan tombol o")
+        source.add_argument("--remote", choices=("status", "diagnostics", *REMOTE), metavar="PERINTAH",
+                            help="Kendalikan atau baca status dan diagnostik sesi aktif")
+        source.add_argument("--listening-stats", action="store_true", help="Baca statistik lokal dalam JSON")
+        source.add_argument("--sleep", type=int, metavar="DETIK", help="Jeda sesi sesudah DETIK. 0 membatalkan.")
         source.add_argument("--catalog-login", action="store_true", help="Izin baca katalog dengan PKCE")
         parser.add_argument("--jukebox", action="store_true", help="Pakai callback PKCE Alpi’s Jukebox")
         source.add_argument("--local", type=Path, metavar="FOLDER", help="Putar audio lokal tanpa GUI")
         parser.add_argument("--keep-playing", action="store_true", help="Lanjutkan pemutaran setelah q")
+        parser.add_argument("--headless", action="store_true", help="Mulai pemutaran lokal tanpa membuka panel")
         opts = parser.parse_args()
+        if opts.headless and not opts.local:
+            parser.error("--headless memerlukan --local")
         if opts.jukebox and not opts.catalog_login:
             parser.error("--jukebox memerlukan --catalog-login")
+        if opts.listening_stats:
+            from sqlite3 import Error as DatabaseError
+            from sonora_stats import totals
+            try:
+                print(json.dumps(totals(), ensure_ascii=False))
+            except (DatabaseError, OSError) as exc:
+                parser.exit(1, f"Gagal membaca statistik Sonora: {exc}\n")
+            raise SystemExit
+        if opts.remote or opts.sleep is not None:
+            if opts.keep_playing:
+                parser.error("--remote dan --sleep tidak menerima --keep-playing")
+            if opts.sleep is not None:
+                if not 0 <= opts.sleep <= 86400:
+                    parser.error("--sleep menerima 0 sampai 86400 detik")
+                raise SystemExit(remote("sleep", opts.sleep))
+            raise SystemExit(remote("remote", opts.remote))
         spotify = opts.spotify
         if not (opts.local or opts.desktop or opts.catalog_login or spotify):
             spotify = default_profile()
@@ -346,6 +457,8 @@ if __name__ == "__main__":
             if not opts.local.is_dir():
                 parser.error("Folder musik tidak ditemukan")
             local_dir = str(opts.local.resolve())
+            if opts.headless:
+                raise SystemExit(remote("local-headless", local_dir, start=True))
         keep_playing = opts.keep_playing
     else:
         spotify = default_profile()

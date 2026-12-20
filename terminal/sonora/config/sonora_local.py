@@ -1,8 +1,10 @@
 """Optional, audio-only playback of a user-selected local music folder."""
+import os
 from pathlib import Path
 import re
 
 from sonora import Choice
+from sonora_ipc import config_value
 
 AUDIO = {".wav", ".flac", ".ogg", ".opus", ".mp3", ".m4a", ".aac", ".oga"}
 PLAYLIST = {".m3u", ".m3u8"}
@@ -58,10 +60,12 @@ def parse_lyrics(lines):
 
 class Library:
     """A bounded directory snapshot. Only known regular files can enter the queue."""
-    def __init__(self, root):
+    def __init__(self, root, recursive=False, fuzzy=False):
         self.root = Path(root).resolve(strict=True)
+        self.recursive = recursive
+        self.fuzzy = fuzzy
         tracks, playlists = [], []
-        for item in self.root.iterdir():
+        for item in self.files():
             ext = item.suffix.lower()
             if ext in AUDIO | PLAYLIST and not item.is_symlink() and item.is_file():
                 (tracks if ext in AUDIO else playlists).append(item)
@@ -73,13 +77,41 @@ class Library:
         self.playlists = sorted(playlists)
         self.queue = self.tracks
         self.index = 0
+        self.playlist = None
         self.known = {p.as_uri(): p for p in tracks + playlists}
+
+    def files(self):
+        if not self.recursive:
+            yield from self.root.iterdir()
+            return
+        for count, (folder, _, names) in enumerate(os.walk(self.root), 1):
+            if count > LIMIT:
+                raise RuntimeError("Pilih pustaka dengan maksimal 4096 folder")
+            path = Path(folder)
+            yield from (path / name for name in names)
 
     def choices(self, mode, query, cancelled=None):
         items = self.playlists if mode == "playlist" else (
             self.tracks if query else self.queue[self.index + 1:])
-        return [Choice(item.stem, self.root.name, item.as_uri()) for item in items
-                if query.casefold() in item.stem.casefold()]
+        needle = query.casefold()
+        matches = [item for item in items if needle in item.stem.casefold()]
+        if not matches and self.fuzzy and 3 <= len(needle) <= 200:
+            matches = self.closest(items, needle, cancelled)
+        return [Choice(item.stem, self.root.name, item.as_uri()) for item in matches]
+
+    @staticmethod
+    def closest(items, needle, cancelled):
+        from difflib import SequenceMatcher
+        scores = []
+        compare = SequenceMatcher(None, needle, autojunk=False)
+        for path in items:
+            if cancelled and cancelled.is_set():
+                return []
+            compare.set_seq2(path.stem.casefold())
+            if compare.quick_ratio() >= .65 and (score := compare.ratio()) >= .65:
+                scores.append((score, path))
+        scores.sort(key=lambda hit: (-hit[0], hit[1]))
+        return [path for _, path in scores[:30]]
 
     def select(self, link):
         item = self.known.get(link)
@@ -89,25 +121,28 @@ class Library:
             tracks = []
             for line in read_text(item):
                 if line.strip() and not line.startswith("#"):
-                    path = self.root / line.strip()
+                    path = item.parent / line.strip()
+                    if self.recursive:
+                        path = Path(os.path.normpath(path))
                     if path.suffix.lower() in AUDIO and path.as_uri() in self.known:
                         tracks.append(path)
                     if len(tracks) > LIMIT:
                         raise RuntimeError("Playlist terlalu panjang")
             if not tracks:
                 raise RuntimeError("Playlist tidak berisi lagu dari folder ini")
-            self.queue, self.index = tracks, 0
+            self.queue, self.index, self.playlist = tracks, 0, item.as_uri()
         elif item in self.queue[self.index + 1:]:
             self.index = self.queue.index(item, self.index + 1)
         else:
-            self.queue, self.index = self.tracks, self.tracks.index(item)
+            self.queue, self.index, self.playlist = self.tracks, self.tracks.index(item), None
 
 
 class Player:
     lyrics = staticmethod(lyrics)
 
     def __init__(self, root, keep, changed, notice):
-        self.library = Library(root)
+        self.library = Library(root, recursive=config_value("library-recursive") == "on",
+                               fuzzy=config_value("library-fuzzy") == "on")
         self.choices = self.library.choices
         import gi
         gi.require_version("Gst", "1.0")
@@ -129,16 +164,29 @@ class Player:
         self.keep = keep
         self.serial = 0
         self.status = "Stopped"
+        self.session = None
+        self.checkpoint_timer = self.resume_position = 0
+        saved_position = 0
+        if config_value("resume-local") == "on":
+            from gi.repository import GLib
+            from sonora_session import Session
+            self.session = Session(self.library.root)
+            saved_position = self.session.restore(self.library)
+            self.glib = GLib
         try:
             self.load()
+            self.resume_position = saved_position
         except (OSError, RuntimeError):
             self.close()
             raise
+        if self.session:
+            self.checkpoint_timer = self.glib.timeout_add_seconds(30, self.checkpoint_tick)
 
     def load(self):
         self.stop()
         path = self.library.queue[self.library.index]
-        if path.is_symlink() or not path.is_file():
+        if (path.is_symlink() or not path.is_file()
+                or not path.resolve().is_relative_to(self.library.root)):
             raise RuntimeError("Berkas lokal tidak tersedia")
         self.pipeline.set_property("uri", path.as_uri())
         self.serial += 1
@@ -151,9 +199,46 @@ class Player:
 
     def stop(self):
         self.pipeline.set_state(self.gst.State.NULL)
+        self.resume_position = 0
         self.status = "Stopped"
 
+    def checkpoint(self, position=None):
+        if not self.session or self.resume_position:
+            return
+        if position is None:
+            if self.status not in ("Playing", "Paused"):
+                return
+            ok, position = self.pipeline.query_position(self.gst.Format.TIME)
+            if not ok or position < 0:
+                return
+        from sqlite3 import Error as DatabaseError
+        try:
+            self.session.save(self.library, position)
+        except (OSError, DatabaseError):
+            self.session = None
+            self.notice("Gagal menyimpan posisi musik lokal")
+
+    def checkpoint_tick(self):
+        self.checkpoint()
+        if not self.session:
+            self.checkpoint_timer = 0
+        return bool(self.session)
+
+    def finish_resume(self):
+        gst = self.gst
+        position, self.resume_position = self.resume_position, 0
+        known, length = self.pipeline.query_duration(gst.Format.TIME)
+        if not known or position < length:
+            self.pipeline.seek_simple(gst.Format.TIME, gst.SeekFlags.FLUSH | gst.SeekFlags.ACCURATE, position)
+        if self.status == "Buffering":
+            self.status = ("Stopped" if self.pipeline.set_state(gst.State.PLAYING)
+                           == gst.StateChangeReturn.FAILURE else "Playing")
+
     def close(self):
+        if self.checkpoint_timer:
+            self.glib.source_remove(self.checkpoint_timer)
+            self.checkpoint_timer = 0
+        self.checkpoint()
         self.stop()
         self.bus.disconnect(self.handler)
         self.bus.remove_signal_watch()
@@ -166,13 +251,18 @@ class Player:
             self.load()
         if command == "Stop":
             self.stop()
+            self.checkpoint(0)
         else:
-            pause = command == "Pause" or (command == "PlayPause" and self.status == "Playing")
-            result = self.pipeline.set_state(gst.State.PAUSED if pause else gst.State.PLAYING)
+            pause = command == "Pause" or (command == "PlayPause" and self.status in ("Playing", "Buffering"))
+            result = self.pipeline.set_state(gst.State.PAUSED if pause or self.resume_position else gst.State.PLAYING)
             if result == gst.StateChangeReturn.FAILURE:
                 self.stop()
                 raise RuntimeError("Gagal membuka audio lokal")
-            self.status = "Paused" if pause else "Playing"
+            self.status = "Paused" if pause else ("Buffering" if self.resume_position else "Playing")
+            if self.resume_position and result == gst.StateChangeReturn.SUCCESS:
+                self.finish_resume()
+            if pause:
+                self.checkpoint()
         self.changed()
 
     def play(self, link):
@@ -194,13 +284,19 @@ class Player:
                     self.notice("Lagu berikutnya tidak tersedia")
             else:
                 self.stop()
+                self.checkpoint(0)
         elif msg.type == kind.TAG:
             tags = msg.parse_tag()
             for name in ("title", "artist", "album"):
                 ok, value = tags.get_string(name)
                 if ok:
                     self.meta["xesam:" + name] = [value] if name == "artist" else value
-        elif msg.type not in (kind.ASYNC_DONE, kind.DURATION_CHANGED):
+        elif msg.type == kind.ASYNC_DONE:
+            if self.resume_position and msg.src == self.pipeline:
+                self.finish_resume()
+            elif self.session and msg.src == self.pipeline:
+                self.checkpoint()
+        elif msg.type != kind.DURATION_CHANGED:
             return
         self.changed()
 

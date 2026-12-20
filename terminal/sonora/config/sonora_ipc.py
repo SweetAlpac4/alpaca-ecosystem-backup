@@ -10,15 +10,46 @@ import sys
 import time
 
 NOT_RUNNING = "Sonora belum berjalan"
+REMOTE = {"play": "Play", "pause": "Pause", "toggle": "PlayPause",
+          "next": "Next", "previous": "Previous", "stop": "Stop"}
+
+
+def config_value(name, limit=64):
+    root = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "alpaca-sonora"
+    try:
+        with (root / name).open(encoding="utf-8") as source:
+            value = source.read(limit + 1)
+        return value.strip() if len(value) <= limit else ""
+    except (OSError, UnicodeError):
+        return ""
+
+
+# Spectrum interval in milliseconds, then playing and resting mascot Hz.
+PERFORMANCE = {"eco": (100, 2.5, 1.25), "balanced": (50, 5, 2.5),
+               "performance": (40, 8, 5)}
+
+
+def performance_profile(power_supply=Path("/sys/class/power_supply")):
+    name = (os.getenv("SONORA_PERFORMANCE") or config_value("performance")).lower()
+    if name == "auto":
+        try:
+            batteries = [device for device in power_supply.iterdir()
+                         if (device / "type").read_text().strip() == "Battery"]
+            name = "eco" if any((device / "status").read_text().strip() == "Discharging"
+                                for device in batteries) else "balanced"
+        except OSError:
+            name = "balanced"
+    return PERFORMANCE.get(name, PERFORMANCE["balanced"])
 
 
 def encode(*message):
     return (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
 
 
-def connect():
+def connect(*, start=True):
     root = Path(os.getenv("XDG_RUNTIME_DIR") or "/tmp") / f"pinfetch-{os.getuid()}"
-    root.mkdir(mode=0o700, exist_ok=True)
+    if start:
+        root.mkdir(mode=0o700, exist_ok=True)
     info = root.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise PermissionError(str(root))
@@ -26,6 +57,10 @@ def connect():
     # Hold the directory lock through exec and for the lifetime of the listener.
     # The first client can connect immediately, even before Gio has loaded.
     with socket.socket(socket.AF_UNIX) as client:
+        if not start:
+            client.settimeout(3)
+            client.connect(path)
+            return client.dup()
         for _ in range(50):
             try:
                 client.connect(path)

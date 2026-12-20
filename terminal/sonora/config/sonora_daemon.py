@@ -1,4 +1,5 @@
 """Single MPRIS, lyrics and PipeWire owner for all of this user's panels."""
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -6,17 +7,29 @@ from pathlib import Path
 import signal
 import socket
 import sys
-import threading
 import time
 
 from gi.repository import Gio, GLib, GLibUnix
 import sonora
-from sonora_ipc import NOT_RUNNING, encode
+from sonora_ipc import NOT_RUNNING, REMOTE, config_value, encode, performance_profile
 from sonora_wave import Wave
 
 BUS_NAME = "org.mpris.MediaPlayer2.sonora"
 OBJECT = "/org/mpris/MediaPlayer2"
 READ = GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR
+LYRIC_ENTRIES = 16
+LYRIC_BYTES = 1 << 20
+
+
+class JobCancellation:
+    def __init__(self):
+        self.cancellable = Gio.Cancellable()
+
+    def is_set(self):
+        return self.cancellable.is_cancelled()
+
+    def cancel(self):
+        self.cancellable.cancel()
 
 
 class Client:
@@ -27,6 +40,7 @@ class Client:
         self.pending = bytearray()
         self.writer = 0
         self.width = 0
+        self.wants_lyrics = True
         self.reader = GLibUnix.fd_add_full(0, sock.fileno(), READ, self.receive, None)
 
     def send(self, *message):
@@ -85,6 +99,7 @@ class Client:
         self.daemon.clients.discard(self)
         for job in ("choices", "play"):
             self.daemon.cancel((self, job))
+        self.daemon.sync_lyrics()
         if not self.daemon.clients:
             self.daemon.idle_shutdown()
 
@@ -97,8 +112,16 @@ class Daemon:
         self.jobs = {}
         self.pool = ThreadPoolExecutor(max_workers=4)
         self.wave = Wave()
+        self.wave_interval = performance_profile()[0]
         self.wave_timer = self.shutdown_timer = self.refresh_timer = self.lyric_timer = 0
+        self.sleep_timer = 0
         self.track = self.lyrics = self.snapshot = None
+        self.lyric_cache = OrderedDict()
+        self.prefetch_lyrics = config_value("lyrics-prefetch").lower() == "on"
+        self.listening = None
+        if config_value("listening-stats") == "on":
+            from sonora_stats import Listening
+            self.listening = Listening()
         self.playing = False
         self.bus = self.backend = self.controls = None
         self.last_retry = -60.0
@@ -129,8 +152,8 @@ class Daemon:
         client.send(*self.snapshot)
         if self.lyrics:
             client.send(*self.lyrics)
-        elif self.backend and self.track and self.track[-1] and not self.lyric_timer and (None, "lyrics") not in self.jobs:
-            self.load_lyrics()
+        else:
+            self.sync_lyrics()
         return True
 
     def broadcast(self, *message):
@@ -141,12 +164,13 @@ class Daemon:
         if self.backend:
             if getattr(self.backend, "spotify", False) or str(self.backend.library.root) != folder:
                 client.send("notice", "Folder lain sedang aktif")
-            elif keep:
+                return False
+            if keep:
                 self.backend.keep = True
-            return
+            return True
         if self.snapshot[1]:
             client.send("notice", "Tutup Sonora desktop sebelum memutar musik lokal")
-            return
+            return False
         try:
             from sonora_local import Player
             self.backend = Player(folder, keep, self.changed,
@@ -154,9 +178,10 @@ class Daemon:
         except (ImportError, ValueError, OSError, RuntimeError, GLib.Error) as exc:
             client.send("notice", str(exc) if isinstance(exc, RuntimeError) else
                         "Periksa folder musik dan instalasi GStreamer")
-            return
+            return False
         self.wave.local = True
         self.changed()
+        return True
 
     def start_spotify(self, client, shared, keep):
         if self.backend:
@@ -205,13 +230,94 @@ class Daemon:
                 self.controls = None
             self.backend.close()
             self.backend = None
+            self.cancel_lyrics()
+            self.track = self.lyrics = None
+            self.lyric_cache.clear()
             self.wave.stop()
             self.wave.local = False
             self.wave.spotify_pid = None
 
+    def playback_control(self, action):
+        if self.backend:
+            self.backend.control(action)
+        elif self.bus:
+            sonora.call(self.bus, sonora.PLAYER, action)
+
+    def clear_sleep(self):
+        if self.sleep_timer:
+            GLib.source_remove(self.sleep_timer)
+            self.sleep_timer = 0
+
+    def sleep(self, client, seconds):
+        if not 0 <= seconds <= 86400:
+            client.send("remote", False, "Timer menerima 0 sampai 86400 detik")
+            return
+        if seconds and not self.snapshot[1]:
+            client.send("remote", False, NOT_RUNNING)
+            return
+        self.clear_sleep()
+        if seconds:
+            self.sleep_timer = GLib.timeout_add_seconds(seconds, self.sleep_elapsed)
+        client.send("remote", True, {"sleep_seconds": seconds})
+
+    def sleep_elapsed(self):
+        self.sleep_timer = 0
+        if not self.snapshot[1]:
+            return False
+        try:
+            self.playback_control("Pause")
+        except (GLib.Error, RuntimeError, OSError):
+            self.broadcast("notice", "Timer gagal menjeda Sonora")
+        else:
+            self.broadcast("notice", "Timer menjeda Sonora")
+        self.changed()
+        return False
+
+    def remote(self, client, action):
+        if action not in REMOTE and action not in ("status", "diagnostics"):
+            client.send("remote", False, "Perintah remote tidak dikenal")
+            return
+        if not (self.backend or self.snapshot[1]):
+            client.send("remote", False, NOT_RUNNING)
+            return
+        if action == "diagnostics":
+            if getattr(self.backend, "spotify", False):
+                source = "spotify", self.backend.process.pid
+            elif self.backend:
+                source = "local", os.getpid()
+            else:
+                source = "desktop", None
+            client.send("remote", True, source)
+            return
+        if action == "status":
+            state = self.backend.snapshot() if self.backend else {
+                "PlaybackStatus": self.snapshot[3], "Position": self.snapshot[4],
+                "Metadata": self.snapshot[5]}
+            client.send("remote", True, state)
+            return
+        try:
+            self.playback_control(REMOTE[action])
+        except (GLib.Error, RuntimeError, OSError):
+            client.send("remote", False, "Sonora tidak menerima perintah")
+        else:
+            client.send("remote", True, None)
+        self.changed()
+
     def command(self, client, name, *args):
-        if name == "local":
+        if name == "remote" and len(args) == 1 and isinstance(args[0], str):
+            self.remote(client, args[0])
+        elif name == "sleep" and len(args) == 1 and type(args[0]) is int:
+            self.sleep(client, args[0])
+        elif name == "local":
             self.start_local(client, *args)
+        elif name == "local-headless" and len(args) == 1 and isinstance(args[0], str):
+            if self.start_local(client, args[0], True):
+                if self.backend.status == "Playing":
+                    client.send("remote", True, None)
+                else:
+                    self.remote(client, "play")
+            else:
+                client.send("remote", False, "Sesi lokal tidak dapat dimulai")
         elif name == "spotify" and len(args) == 2 and all(type(a) is bool for a in args):
             self.start_spotify(client, *args)
         elif name == "spotify-control" and self.backend and getattr(self.backend, "spotify", False):
@@ -225,6 +331,11 @@ class Daemon:
                         client.send("notice", "Permintaan antrean dikirim")
             except RuntimeError:
                 client.send("notice", "Soloist belum aktif")
+        elif name == "lyrics" and len(args) == 1 and type(args[0]) is bool:
+            client.wants_lyrics = args[0]
+            if client.wants_lyrics and self.lyrics:
+                client.send(*self.lyrics)
+            self.sync_lyrics()
         elif name == "wave":
             client.width = max(0, min(1024, int(args[0])))
             self.start_wave()
@@ -241,10 +352,7 @@ class Daemon:
                 client.send("notice", "Sonora gagal dibuka")
         elif name == "control" and args[0] in ("PlayPause", "Next", "Previous"):
             try:
-                if self.backend:
-                    self.backend.control(args[0])
-                elif self.bus:
-                    sonora.call(self.bus, sonora.PLAYER, args[0])
+                self.playback_control(args[0])
                 self.changed()
             except (GLib.Error, RuntimeError, OSError):
                 self.changed()
@@ -272,12 +380,12 @@ class Daemon:
     def cancel(self, key):
         job = self.jobs.pop(key, None)
         if job:
-            job[0].set()
+            job[0].cancel()
             job[1].cancel()
 
     def submit(self, key, sequence, func, *args):
         self.cancel(key)
-        stop = threading.Event()
+        stop = JobCancellation()
         task = self.pool.submit(func, *args, cancelled=stop)
         self.jobs[key] = stop, task
         task.add_done_callback(lambda job: GLib.idle_add(self.finished, key, sequence, job))
@@ -293,8 +401,9 @@ class Daemon:
             error = str(exc) if isinstance(exc, RuntimeError) else "Gagal membaca data Sonora"
             if name == "lyrics":
                 self.lyrics = ("lyrics", {}, True)
-                self.broadcast(*self.lyrics)
-                self.lyric_timer = GLib.timeout_add(15000, self.load_lyrics)
+                self.publish_lyrics()
+                if self.lyrics_requested():
+                    self.lyric_timer = GLib.timeout_add(15000, self.load_lyrics)
             else:
                 client.send(name, sequence, error, None)
             return
@@ -303,8 +412,10 @@ class Daemon:
                     for row in result.get("lines", [])]
             state = result.get("state")
             self.lyrics = ("lyrics", {"state": state, "lines": rows}, False)
-            self.broadcast(*self.lyrics)
-            if not rows and state in ("idle", "loading", "failed"):
+            if result.get("cacheable") and getattr(self.backend, "spotify", False):
+                self.cache_lyrics(self.track[-1], rows)
+            self.publish_lyrics()
+            if not rows and state in ("idle", "loading", "failed") and self.lyrics_requested():
                 self.lyric_timer = GLib.timeout_add(2000 if state == "loading" else 10000,
                                                     self.load_lyrics)
         elif name == "choices":
@@ -313,16 +424,60 @@ class Daemon:
             client.send(name, sequence, "", None)
             self.changed()
 
+    def lyrics_requested(self):
+        return bool(self.clients) and (
+            self.prefetch_lyrics or any(client.wants_lyrics for client in self.clients))
+
+    def publish_lyrics(self):
+        for client in self.clients.copy():
+            if client.wants_lyrics:
+                client.send(*self.lyrics)
+
+    def cancel_lyrics(self):
+        self.cancel((None, "lyrics"))
+        if self.lyric_timer:
+            GLib.source_remove(self.lyric_timer)
+            self.lyric_timer = 0
+
+    def sync_lyrics(self):
+        if not self.lyrics_requested():
+            self.cancel_lyrics()
+        elif (self.snapshot and self.snapshot[5] and not self.lyric_timer
+              and (None, "lyrics") not in self.jobs
+              and (not self.lyrics or self.lyrics[2]
+                   or self.lyrics[1].get("state") in ("idle", "loading", "failed"))):
+            self.lyric_timer = GLib.timeout_add(350, self.load_lyrics)
+
+    def cache_lyrics(self, link, rows):
+        size = len(encode(*self.lyrics))
+        if size > LYRIC_BYTES:
+            return
+        self.lyric_cache.pop(link, None)
+        self.lyric_cache[link] = self.lyrics, size, time.monotonic() + (3600 if rows else 300)
+        total = sum(item[1] for item in self.lyric_cache.values())
+        while len(self.lyric_cache) > LYRIC_ENTRIES or total > LYRIC_BYTES:
+            _, (_, length, _) = self.lyric_cache.popitem(last=False)
+            total -= length
+
     def load_lyrics(self):
         self.lyric_timer = 0
-        if self.backend and not self.clients:
-            return
+        if not self.lyrics_requested():
+            return False
+        link = self.track[-1]
+        if getattr(self.backend, "spotify", False):
+            cached = self.lyric_cache.pop(link, None)
+            if cached and time.monotonic() < cached[2]:
+                self.lyric_cache[link] = cached
+                self.lyrics = cached[0]
+                self.publish_lyrics()
+                return False
         lyrics = self.backend.lyrics if self.backend else sonora.lyrics
-        self.submit((None, "lyrics"), None, lyrics, self.track[-1])
+        self.submit((None, "lyrics"), None, lyrics, link)
+        return False
 
     def start_wave(self):
         if not self.wave_timer and self.playing and any(c.width for c in self.clients):
-            self.wave_timer = GLib.timeout_add(50, self.spectrum)
+            self.wave_timer = GLib.timeout_add(self.wave_interval, self.spectrum)
 
     def spectrum(self):
         widths = {c.width for c in self.clients if c.width}
@@ -355,6 +510,20 @@ class Daemon:
             self.bus.signal_subscribe(sender, interface, member, path, arg,
                                       Gio.DBusSignalFlags.NONE, self.changed)
 
+    def record_listening(self, track=None):
+        if not self.listening:
+            return
+        from sqlite3 import Error as DatabaseError
+        if self.backend:
+            source = "spotify" if getattr(self.backend, "spotify", False) else "local"
+        else:
+            source = "desktop"
+        try:
+            self.listening.update(source, track, self.playing and bool(track), time.monotonic())
+        except (DatabaseError, OSError):
+            self.listening = None
+            self.broadcast("notice", "Statistik lokal gagal disimpan")
+
     def refresh(self):
         if not self.bus or self.bus.is_closed():
             self.connect_bus()
@@ -380,6 +549,8 @@ class Daemon:
         meta = data.get("Metadata", {})
         track = (meta.get("mpris:trackid"), meta.get("xesam:title"), meta.get("xesam:url") or "")
         self.playing = data.get("PlaybackStatus") == "Playing"
+        if self.listening:
+            self.record_listening(track[0] or track[-1])
         self.start_wave()
         snapshot = ("status", state is not None, note, data.get("PlaybackStatus", ""),
                     data.get("Position", 0), meta, time.monotonic())
@@ -391,10 +562,8 @@ class Daemon:
                 self.wave.stream_changed()
             self.track = track
             self.lyrics = None
-            self.cancel((None, "lyrics"))
-            if self.lyric_timer:
-                GLib.source_remove(self.lyric_timer)
-            self.lyric_timer = GLib.timeout_add(350, self.load_lyrics) if meta else 0
+            self.cancel_lyrics()
+            self.sync_lyrics()
         # Signals trigger immediate updates. This timer corrects position drift
         # and recovers from players that omit PropertiesChanged or Seeked.
         self.refresh_timer = 0
@@ -405,6 +574,8 @@ class Daemon:
         try:
             self.loop.run()
         finally:
+            self.record_listening()
+            self.clear_sleep()
             for client in self.clients.copy():
                 client.close()
             for key in list(self.jobs):

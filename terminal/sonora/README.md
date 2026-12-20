@@ -22,15 +22,15 @@ Jika kedua modul sudah terpasang, jeda pemutaran lokal, tutup semua panel musik 
 ./restore.py --only pinfetch sonora --runtime-only
 ```
 
-[Arsitektur, pengukuran dan rollback](../../docs/terminal-performance.md)
+[Audit headless, hasil benchmark, dan rollback](../../docs/sonora-headless-audit.md) · [Riwayat pengukuran terminal](../../docs/terminal-performance.md)
 
 Ikon kucing dan radio untuk pengontrol media GNOME berasal dari `alpacasonora.desktop` dan `alpacasonora.png` di direktori data pengguna. Identitas MPRIS ini dipakai untuk Spotify headless dan musik lokal. Jika masih terlihat ikon lama setelah pembaruan, tutup semua panel, hentikan pemutaran yang ditinggalkan berjalan dan buka kembali panel. Konfigurasi ekstensi GNOME tidak perlu diubah.
 
 ## Musik lokal tanpa GUI
 
-Pilih folder berisi WAV, FLAC, Ogg, Opus, MP3, M4A atau AAC. Dukungan dekode mengikuti plugin GStreamer. Folder dibaca satu tingkat saat sesi dimulai dengan batas 4.096 lagu dan playlist. `/` mencari nama berkas. Tekan Enter tanpa kata kunci untuk melihat antrean berikutnya. `p` membuka playlist M3U atau M3U8 berisi nama berkas di folder yang sama. Jalur di luar folder, symlink dan URL jaringan diabaikan.
+Pilih folder berisi WAV, FLAC, Ogg, Opus, MP3, M4A atau AAC. Dukungan dekode mengikuti plugin GStreamer. Secara default, folder dibaca satu tingkat saat sesi dimulai dengan batas 4.096 lagu dan playlist. `/` mencari nama berkas. Tekan Enter tanpa kata kunci untuk melihat antrean berikutnya. `p` membuka playlist M3U atau M3U8 berisi nama berkas di folder yang sama. Jalur di luar folder, symlink dan URL jaringan diabaikan.
 
-Untuk `lagu.flac`, simpan `lagu.lrc` atau `lagu.txt` di sampingnya. Sampul bisa berupa `lagu.jpg`, `cover.png` atau `folder.jpg` (JPG, JPEG dan PNG). Berkas lirik dan playlist dibatasi 256 KiB per berkas dan 4.096 baris lirik atau entri audio. Daftar ini hanya dibaca. Antrean lokal berada di RAM selama sesi.
+Untuk `lagu.flac`, simpan `lagu.lrc` atau `lagu.txt` di sampingnya. Sampul bisa berupa `lagu.jpg`, `cover.png` atau `folder.jpg` (JPG, JPEG dan PNG). Berkas lirik dan playlist dibatasi 256 KiB per berkas dan 4.096 baris lirik atau entri audio. Daftar ini hanya dibaca. Antrean lokal berada di RAM selama sesi. Untuk menyertakan subfolder, isi `library-recursive` dengan `on` pada direktori konfigurasi Sonora. Pemindaian dibatasi 4.096 folder, mengabaikan symlink, dan membaca jalur M3U relatif terhadap berkas playlist. Isi `library-fuzzy` dengan `on` untuk menampilkan hingga 30 kecocokan ejaan saat pencarian biasa kosong.
 
 Semua panel mengikuti satu sumber. Tutup Sonora desktop sebelum memakai mode lokal. Jika desktop mengambil nama MPRIS Sonora, daemon menghentikan mesin lokal dan mengikuti desktop. Jeda dulu sebelum menekan `o` untuk beralih. Untuk mengganti folder, jeda dan tutup semua panel selama dua detik. Opsi `--keep-playing` berlaku untuk sesi lokal bersama. Jika tidak dipilih, daemon berhenti sekitar 1,2 detik setelah panel terakhir tutup. Menutup satu panel tidak menghentikan panel lain.
 
@@ -81,7 +81,7 @@ Untuk keluar dari katalog di komputer ini, jeda musik, tutup semua panel hingga 
 
 ### Lirik tanpa desktop
 
-Profil bersama mencari lirik di cache Sonora lebih dahulu. Untuk mengizinkan kedua profil Soloist mencari lirik yang belum tersedia melalui [LRCLIB](https://lrclib.net/docs), buat berkas `${XDG_CONFIG_HOME:-$HOME/.config}/alpaca-sonora/lyrics` berisi satu baris `lrclib`. Opsi ini nonaktif pada instalasi baru. Saat lagu berganti, daemon bisa mengirim judul, artis pertama, album dan durasi lewat HTTPS, termasuk ketika tampilan spektrum dipilih. Tidak ada token Spotify dalam permintaan. Tekan `l` untuk membaca. Hapus berkas pilihan tersebut untuk menonaktifkan pencarian berikutnya.
+Profil bersama mencari lirik di cache Sonora lebih dahulu. Untuk mengizinkan kedua profil Soloist mencari lirik yang belum tersedia melalui [LRCLIB](https://lrclib.net/docs), buat berkas `${XDG_CONFIG_HOME:-$HOME/.config}/alpaca-sonora/lyrics` berisi satu baris `lrclib`. Opsi ini nonaktif pada instalasi baru. Saat lirik terlihat, daemon bisa mengirim judul, artis pertama, album dan durasi lewat HTTPS. Isi `lyrics-prefetch` dengan `on` untuk memuat lirik juga saat tampilan spektrum aktif. Permintaan LRCLIB hanya membawa metadata lagu. Tekan `l` untuk membaca. Hapus berkas pilihan tersebut untuk menonaktifkan pencarian berikutnya.
 
 | Tombol dalam mode Soloist | Fungsi |
 |---|---|
@@ -102,6 +102,47 @@ Tambahkan `--keep-playing` untuk melanjutkan pemutaran saat panel terakhir ditut
 Agar panel kanan otomatis memilih profil, buat berkas `${XDG_CONFIG_HOME:-$HOME/.config}/alpaca-sonora/profile` berisi satu baris `spotify-sonora` atau `spotify`. Tanpa berkas ini panel mengikuti sesi yang tersedia. `spotify-panel --desktop` mengabaikan pilihan default dan tetap menunggu `o` bila GUI belum berjalan. `spotify-panel --local ~/Music` memilih folder seperti sebelumnya. Saat masih ada backend aktif, semua panel berbagi sumber tersebut.
 
 Untuk kembali ke perilaku lama, hentikan sesi dan hapus hanya berkas pilihan profil tadi jika dibuat. Untuk memulihkan versi sebelum Soloist, jalankan `git worktree add --detach ../sonora-lama 053e9da`, kemudian `(cd ../sonora-lama && ./restore.py --only sonora --runtime-only)`. Hapus checkout sementara dengan `git worktree remove ../sonora-lama` setelah verifikasi. Modul tambahan yang tersisa tidak diimpor versi lama. Installer juga mencetak lokasi backup program sebelumnya. Setelah panel ditutup, cache yang bisa dibangun ulang berada di `${XDG_CACHE_HOME:-$HOME/.cache}/alpaca-sonora`. Jangan hapus direktori data Soloist atau data Sonora untuk rollback.
+
+## Kontrol tanpa panel
+
+```sh
+spotify-panel --local ~/Music --headless
+spotify-panel --remote status
+spotify-panel --remote diagnostics
+spotify-panel --remote pause
+spotify-panel --sleep 1800
+spotify-panel --sleep 0
+```
+
+`--headless` mulai memutar folder lokal dan mempertahankan daemon tanpa tmux. `--remote` mengendalikan sesi Sonora yang sudah ada. Selain `status` dan `pause`, tersedia `play`, `toggle`, `next`, `previous`, dan `stop`. Timer tidur menerima detik dan menjeda sesi aktif. Nilai `0` membatalkannya. `--remote diagnostics` melaporkan format PCM, sample rate, sink, periode buffer stream dan hitungan gabungan xrun/error graph PipeWire.
+
+### Preferensi headless
+
+Simpan tiap nilai dalam berkas satu baris di `${XDG_CONFIG_HOME:-$HOME/.config}/alpaca-sonora`. Buka sesi baru untuk menerapkan perubahan profil, pustaka, atau backend audio.
+
+| Berkas | Nilai dan perilaku |
+| --- | --- |
+| `performance` | `eco` menargetkan spektrum 10 Hz, `balanced` 20 Hz, dan `performance` 25 Hz. `auto` memilih Eco saat baterai melepas daya dan Balanced dalam kondisi lain saat proses mulai. Default Balanced. |
+| `audio-cache-mb` | `100`, `128`, `256`, atau `512` MB. Default 512. Versi Soloist yang diuji menetapkan minimum 100 MB. |
+| `audio-cache-dir` | Jalur absolut direktori privat. Default `${XDG_CACHE_HOME:-$HOME/.cache}/alpaca-sonora/audio`. Gunakan folder privat pada tmpfs jika ingin cache hilang saat reboot. |
+| `resume-local` | `on` memulihkan track, posisi, dan playlist lokal terakhir untuk folder yang sama. Posisi disimpan pada pergantian dan jeda playback, serta setiap 30 detik selama pemutaran. |
+| `listening-stats` | `on` mencatat lama status Playing dan awal trek teramati per hari serta sumber di SQLite lokal selama setahun. Baca JSON dengan `spotify-panel --listening-stats`. Penyimpanan memakai `${XDG_DATA_HOME:-$HOME/.local/share}/alpaca-sonora/listening.sqlite3`. |
+
+Profil mengatur ritme tampilan. Backend memakai konfigurasi output audio yang sama. Spotify tetap mengikuti kualitas streaming dari binary Soloist dan layanan.
+
+### Visualizer Rust opsional
+
+Pada Linux, pasang compiler Rust, `pkg-config`, `libpipewire-0.3-dev`, dan `libclang-dev`. Dari akar repo:
+
+```sh
+cargo build --release --locked --manifest-path terminal/sonora/native-wave/Cargo.toml
+install -Dm755 terminal/sonora/native-wave/target/release/sonora-wave "$HOME/.local/bin/sonora-wave"
+sonora_config="${XDG_CONFIG_HOME:-$HOME/.config}/alpaca-sonora"
+install -d -m 700 "$sonora_config"
+printf '%s\n' "$HOME/.local/bin/sonora-wave" > "$sonora_config/native-wave"
+```
+
+Buka sesi baru. Untuk uji satu sesi dari terminal gunakan `SONORA_NATIVE_WAVE=/jalur/absolut/sonora-wave spotify-panel`. Fallback Python otomatis tersedia ketika worker gagal. Untuk kembali ke jalur Python, hapus preferensi `native-wave` lalu mulai sesi baru.
 
 ## Spotify lewat Sonora desktop
 
@@ -141,4 +182,4 @@ Jika Sonora menyediakan romanisasi, panel hanya menampilkan versi huruf Latin se
 
 - **Sonora** · Jalankan `~/.local/bin/spotify-panel` dari shell untuk melihat pesan kesalahan. Cek `flatpak run --no-documents-portal io.github.nolight132.sonora --help` untuk memastikan versi Sonora mendukung `search`, `playlist`, dan `lyrics`.
 - **Lirik** · Jika panel menampilkan “Gagal memuat lirik, mencoba lagi…”, panel akan mencoba lagi setelah 15 detik. Untuk memeriksa respons Sonora saat lagu diputar, jalankan `flatpak run --no-documents-portal io.github.nolight132.sonora --json lyrics`. Opsi ini membuat perintah panel tetap berfungsi saat portal dokumen Flatpak bermasalah.
-- **Spektrum** · Putar lagu di Sonora dan pastikan `pw-dump` serta `pw-record` tersedia. Batang bergerak mengikuti output Sonora dari bass sampai treble.
+- **Spektrum** · Putar lagu di Sonora dan pastikan PipeWire tersedia. Backend Python memerlukan `pw-dump` dan `pw-record`. Batang bergerak mengikuti output Sonora dari bass sampai treble.

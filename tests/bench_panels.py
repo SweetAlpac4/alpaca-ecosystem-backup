@@ -28,7 +28,11 @@ class Screen:
 
     def addstr(self, row, col, text, style=0):
         for offset, char in enumerate(text):
-            self.cells[row, col + offset] = char, style
+            cell = row, col + offset
+            if char == " " and not style:
+                self.cells.pop(cell, None)
+            else:
+                self.cells[cell] = char, style
 
     def addch(self, row, col, char, style):
         self.cells[row, col] = char, style

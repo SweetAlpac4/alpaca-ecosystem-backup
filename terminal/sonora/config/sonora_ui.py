@@ -11,7 +11,7 @@ from urllib.parse import unquote, urlsplit
 
 from wcwidth import wcwidth, wcswidth
 
-from sonora_ipc import NOT_RUNNING
+from sonora_ipc import NOT_RUNNING, performance_profile
 from sonora_nap import TAPE, Tabby
 
 try:
@@ -116,8 +116,11 @@ class View:
             screen.bkgdset(" ", curses.A_PROTECT)
         self.cover = Cover()
         self.tabby = Tabby()
-        self.offline_key = None
-        self.wave_key = self.wave_region = self.progress_region = None
+        self.layout_key = None
+        _, self.active_rate, self.rest_rate = performance_profile()
+        self.mascot_tick = None
+        self.progress_region = self.lyric_region = self.wave_region = None
+        self.progress_key = self.lyric_key = self.wave_key = None
         self.rose = curses.A_BOLD
         self.muted = curses.A_DIM
         self.accent = curses.A_BOLD
@@ -167,39 +170,88 @@ class View:
                 self.hits.append((row, x, end, action))
             x = end + gap
 
-    def draw(self, app):
+    def clear_rows(self, top, end, left=None):
+        left = self.left if left is None else left
+        blank = " " * (self.right - left)
+        for row in range(top, end):
+            self.screen.addstr(row, left, blank)
+
+    def mascot_rows(self):
+        if self.width >= 40 and self.height >= 26:
+            return 7
+        if self.width >= 30 and self.height >= 20:
+            return 5
+        return 0
+
+    def mascot_active(self, app):
+        return (not self.small and not app.mode and self.tabby.animate
+                and curses.has_colors() and curses.COLORS >= 8
+                and (not app.online or self.mascot_rows()))
+
+    def next_redraw(self, app, now):
+        deadline = float("inf")
+        if self.mascot_active(app):
+            rate = self.active_rate if app.status == "Playing" else self.rest_rate
+            deadline = (int(now * rate) + 1) / rate
+        if app.status == "Playing" and self.progress_region:
+            # The visible timestamp and the filled progress cells change at
+            # different boundaries, even on a track with no known duration.
+            pos = app.position
+            next_pos = (pos // 1_000_000 + 1) * 1_000_000
+            _, left = self.progress_region
+            length = app.meta.get("mpris:length", 0)
+            size = self.right - left - len(timestamp(pos)) - len(timestamp(length)) - 2
+            if length > 0 and size > 0:
+                cell = pos * size // length + 1
+                if cell < size:
+                    next_pos = min(next_pos, (cell * length + size - 1) // size)
+            deadline = min(deadline, now + (next_pos - pos) / 1_000_000)
+        if app.status == "Playing" and self.lyric_region and app.starts:
+            index = bisect.bisect_right(app.starts, app.position // 1000)
+            if index < len(app.starts):
+                deadline = min(deadline, now + (app.starts[index] * 1000 - app.position) / 1_000_000)
+        return deadline
+
+    def draw(self, app, now=None):
+        if now is None:
+            now = time.monotonic()
         self.height, cols = self.screen.getmaxyx()
         self.left = 2 if cols >= 36 else 1
         self.right = cols - self.left
         self.width = self.right - self.left
-        # Spectrum frames arrive faster than the 5 Hz mascot. Between ticks only
-        # the progress bar and spectrum can change for a stable, playing track.
-        frame = None
-        if (app.online and not app.mode and not app.jobs and not app.notice
-                and app.wave_view and app.status == "Playing" and getattr(app, "levels", None)):
-            frame = (self.height, cols, int(time.monotonic()*5), app.meta.copy(),
-                     len(timestamp(app.position)), len(app.levels))
-            if frame == self.wave_key and self.wave_region:
-                if self.progress_region:
-                    self.progress(*self.progress_region, app.position, app.meta.get("mpris:length", 0))
-                self.spectrum(app, *self.wave_region)
-                self.screen.refresh()
-                return
-        self.wave_key = frame
-        self.wave_region = self.progress_region = None
-        key = None
-        if not app.online and not app.mode and not app.notice and not app.jobs:
-            key = (self.height, cols, app.status_note)
-            if key == self.offline_key:
-                if self.tabby.animate and not self.small:
+        self.small = self.height < 11 or self.width < 16
+        notice = "Mengirim pilihan ke Sonora…" if "play" in app.jobs else app.notice
+        layout = (self.height, cols, app.online, app.status, app.status_note, app.wave_view,
+                  app.meta, notice)
+        rate = self.active_rate if app.status == "Playing" else self.rest_rate
+        tick = int(now * rate)
+        if not app.mode and layout == self.layout_key:
+            dirty = False
+            mascot_dirty = tick != self.mascot_tick and self.mascot_active(app)
+            self.mascot_tick = tick
+            if mascot_dirty:
+                if app.online:
+                    self.clear_rows(0, self.mascot_rows())
+                    self.heading(app, interactive=False)
+                else:
                     self.offline(self.offline_top, app.status_note, incremental=True)
-                    self.screen.refresh()
-                return
-        self.offline_key = key
+                dirty = True
+            if self.progress_region:
+                dirty = self.render_progress(app) or dirty
+            if self.lyric_region:
+                dirty = self.render_lyrics(app) or dirty
+            if self.wave_region:
+                dirty = self.render_spectrum(app) or dirty
+            if dirty:
+                self.screen.refresh()
+            return
+        self.layout_key = None if app.mode else layout
+        self.mascot_tick = tick
+        self.progress_region = self.lyric_region = self.wave_region = None
+        self.progress_key = self.lyric_key = self.wave_key = None
         self.hits = []
         self.art = None
         self.screen.erase()
-        self.small = self.height < 11 or self.width < 16
         if self.small:
             self.center(0, "Sonora", self.title)
             self.center(2, "Perbesar panel", self.muted)
@@ -207,27 +259,21 @@ class View:
             self.browser(app)
         else:
             self.player(app)
-        notice = "Mengirim pilihan ke Sonora…" if "play" in app.jobs else app.notice
         if notice:
             self.put(self.height - 1, self.left, " " * self.width)
             self.center(self.height - 1, notice, self.title)
         # Kitten writes placeholders directly to the terminal, outside curses.
-        # Force a full repaint only on a change of image or placement.
         if self.art != self.cover.key:
             self.screen.clearok(True)
         self.screen.refresh()
         self.cover.update(self.art)
 
-    def heading(self, app):
-        mascot_rows = 0
-        if app.online and self.width >= 40 and self.height >= 26:
-            mascot_rows = 7
-        elif app.online and self.width >= 30 and self.height >= 20:
-            mascot_rows = 5
+    def heading(self, app, interactive=True):
+        mascot_rows = self.mascot_rows() if app.online else 0
         top = mascot_rows - 3 if mascot_rows else int(self.height >= 23)
         divider = mascot_rows - 1 if mascot_rows else top + 1
         compact = mascot_rows == 5 and self.width < 36
-        self.put(top, self.left, "Sonora" if compact else "  Sonora", self.title, key="o")
+        self.put(top, self.left, "Sonora" if compact else "  Sonora", self.title, key="o" if interactive else None)
         status = {"Playing": "Memutar", "Paused": "Dijeda", "Stopped": "Berhenti"}
         label = status.get(app.status, "Siap" if app.online else "Offline")
         if self.width >= 22:
@@ -240,7 +286,7 @@ class View:
         if mascot_rows:
             width = min(self.width, 41)
             self.tabby.draw(self.screen, 0, self.left + (self.width - width) // 2,
-                            width, mascot_rows, app.status, rainy=rainy)
+                            width, mascot_rows, app.status, rainy=rainy, tick=self.mascot_tick)
         elif app.online:
             face = " (=^o^=) ♪ " if app.status == "Playing" else " (=-.-=) "
             self.center(divider, " (=T.T=) " if rainy else face, self.violet if rainy else self.rose)
@@ -280,7 +326,7 @@ class View:
         rows = min(18, end - top - int(self.height >= 16))
         width = min(41, self.width)
         self.tabby.draw(self.screen, top + (end - top - rows) // 2,
-                        self.left + (self.width - width) // 2, width, rows, incremental=incremental)
+                        self.left + (self.width - width) // 2, width, rows, incremental=incremental, tick=self.mascot_tick)
         if incremental:
             return
         if show_note:
@@ -323,7 +369,7 @@ class View:
         progress = top + rows - 1 if side_progress else top + rows + int(roomy)
         if progress < self.height - 3:
             self.progress_region = (progress, start if side_progress else self.left)
-            self.progress(*self.progress_region, app.position, app.meta.get("mpris:length", 0))
+            self.render_progress(app)
         tabs = progress + 1 + int(roomy)
         if end - tabs < 2:
             return
@@ -336,31 +382,51 @@ class View:
         self.put(tabs, x + len(lyrics) + 2, wave, self.selected if app.wave_view else self.muted, key="v")
         start = tabs + 1
         if app.wave_view:
-            self.spectrum(app, start, end)
+            self.wave_region = (start, end)
+            self.render_spectrum(app)
         else:
-            self.lyrics(app, start, end)
+            self.lyric_region = (start, end)
+            self.render_lyrics(app)
 
-    def progress(self, y, start, position, length):
-        left = timestamp(position)
+    def render_progress(self, app):
+        y, start = self.progress_region
+        length = app.meta.get("mpris:length", 0)
+        left = timestamp(app.position)
         right = timestamp(length) if length else "--:--"
         size = self.right - start - len(left) - len(right) - 2
+        at = min(size - 1, app.position * size // length) if size > 0 and length > 0 else 0
+        key = left, right, at
+        if key == self.progress_key:
+            return False
+        if self.progress_key:
+            self.clear_rows(y, y + 1, start)
+        self.progress_key = key
         self.put(y, start, left, self.rose)
         self.put(y, self.right - len(right), right, self.muted)
         if size > 0:
-            at = min(size - 1, int(position * size / length)) if length > 0 else 0
             x = start + len(left) + 1
             self.put(y, x, "━" * at + "●", self.rose)
             self.put(y, x + at + 1, "─" * (size - at - 1), self.muted)
+        return True
 
-    def lyrics(self, app, start, end):
+    def render_lyrics(self, app):
+        index = (bisect.bisect_right(app.starts, app.position // 1000) - 1
+                 if app.starts else app.line_index)
+        start, end = self.lyric_region
+        key = app.lines, index, app.lyric_note if not app.lines else ""
+        if key == self.lyric_key:
+            return False
+        if self.lyric_key:
+            self.clear_rows(start, end)
+        self.lyric_key = key
+        self.lyrics(app, start, end, index)
+        return True
+
+    def lyrics(self, app, start, end, index):
         mid = (start + end - 1) // 2
         if not app.lines:
             self.center(mid, app.lyric_note, self.muted)
             return
-        if app.starts:
-            index = bisect.bisect_right(app.starts, app.position // 1000) - 1
-        else:
-            index = app.line_index
         current = app.lines[index] if index >= 0 else ""
         width = self.width - 2 if self.width >= 30 else self.width
         main = wrap(current or "♪", width, min(3, end - start))
@@ -380,32 +446,46 @@ class View:
             for y, line in enumerate(following, after):
                 self.center(y, line, self.muted)
 
-    def spectrum(self, app, start, end):
+    def render_spectrum(self, app):
+        start, end = self.wave_region
         mid = (start + end) // 2
         if app.status != "Playing":
+            if self.wave_key is not None:
+                return False
+            self.wave_key = ()
             if (app.status == "Paused" and self.width >= len(TAPE[0]) and end - start >= 6
                     and curses.has_colors() and curses.COLORS >= 8):
                 self.tabby.draw_pixels(self.screen, mid - 2,
                                        self.left + (self.width - len(TAPE[0])) // 2, TAPE)
             else:
                 self.center(mid, "Dijeda" if app.status == "Paused" else "Berhenti", self.muted)
-            return
+            return True
         bar_width = 2 if self.width >= 32 else 1
         count = min(26, (self.width + 1) // (bar_width + 1))
         levels = app.sample(count)
-        if not levels:
-            self.center(mid, "Menunggu audio Sonora…", self.muted)
-            return
-        self.wave_region = (start, end)
         height = min(10, end - start - int(end - start >= 5))
+        heights = tuple(max(1, round(level * height * 8)) for level in levels)
+        previous = self.wave_key
+        if heights == previous:
+            return False
+        self.wave_key = heights
+        if previous is not None and len(previous) != len(heights):
+            self.clear_rows(start, end)
+            previous = None
+        if not heights:
+            self.center(mid, "Menunggu audio Sonora…", self.muted)
+            return True
         bottom = end - 1 - (end - start - height) // 2
         colors = (self.accent, self.violet, self.rose)
         shades = " ▁▂▃▄▅▆▇█"
-        heights = [max(1, round(level * height * 8)) for level in levels]
         for row in range(height):
-            bars = " ".join(shades[min(8, max(0, value - row * 8))] * bar_width
-                            for value in heights)
+            offset = row * 8
+            steps = tuple(min(8, max(0, value - offset)) for value in heights)
+            if previous and steps == tuple(min(8, max(0, value - offset)) for value in previous):
+                continue
+            bars = " ".join(shades[value] * bar_width for value in steps)
             self.center(bottom - row, bars, colors[row * len(colors) // height])
+        return True
 
     def browser(self, app):
         self.put(0, self.left, "  Sonora", self.title, key="escape")

@@ -69,6 +69,43 @@ class Soloist(unittest.TestCase):
             self.assertFalse(self.player.lyrics(TRACK)["lines"])
             self.assertEqual(https.call_count, 3)
 
+    def test_cancel_interrupts_an_established_lyrics_socket(self):
+        from threading import Event, Thread
+        from sonora_daemon import JobCancellation
+
+        cancellation = JobCancellation()
+        meta = {"xesam:url": TRACK, "xesam:title": "Test", "xesam:artist": ["Artist"],
+                "xesam:album": "Album", "mpris:length": 123000000}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp), \
+                patch("http.client.HTTPSConnection") as https, patch.object(catalog, "_retry_after", 0):
+            source = Path(tmp) / "alpaca-sonora/lyrics"
+            source.parent.mkdir()
+            source.write_text("lrclib")
+            listener, peer = socket.socketpair()
+            waiting = Event()
+            replies = []
+            with listener, peer:
+                listener.settimeout(2)
+                connection = https.return_value
+                connection.sock = listener
+
+                def get_response():
+                    waiting.set()
+                    if not listener.recv(1):
+                        raise ConnectionError("fixture socket closed")
+
+                connection.getresponse.side_effect = get_response
+                worker = Thread(target=lambda: replies.append(catalog.independent_lyrics(
+                    meta, TRACK, cancellation)))
+                worker.start()
+                try:
+                    self.assertTrue(waiting.wait(1))
+                finally:
+                    cancellation.cancel()
+                    worker.join(.75)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(replies, [{"state": "ready", "lines": []}])
+
     def setUp(self):
         p = self.player = solo.Player.__new__(solo.Player)
         p.status, p.position, p.meta, p.upcoming = "Stopped", 0, {}, []
@@ -118,6 +155,21 @@ class Soloist(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             p.play("file:///etc/hosts")
 
+    def test_queue_drops_unused_provider_payload(self):
+        import weakref
+
+        class Detail:
+            pass
+
+        player = self.player
+        player.active = True
+        detail = Detail()
+        ref = weakref.ref(detail)
+        player.event(dict(type="queue_changed", upcoming=[dict(item=dict(item(), detail=detail))]))
+        del detail
+        self.assertIsNone(ref())
+        self.assertEqual(player.choices("song", "")[0].link, TRACK)
+
     def test_links_and_image_host(self):
         self.assertEqual(solo.uri("https://open.spotify.com/track/"+"A"*22+"?si=ignored"), TRACK)
         self.assertIsNone(solo.uri("https://invalid.example/track/"+"A"*22))
@@ -134,6 +186,20 @@ class Soloist(unittest.TestCase):
             port = server.getsockname()[1]
             self.assertTrue(solo.owns_listener(os.getpid(), port))
             self.assertFalse(solo.owns_listener(os.getppid(), port))
+
+    def test_audio_cache_size_and_private_location(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp,
+                SONORA_AUDIO_CACHE_MB="", SONORA_AUDIO_CACHE_DIR=""):
+            root = Path(tmp)
+            self.assertEqual(solo.audio_cache(root), (root / "audio", "512"))
+            with patch.dict(os.environ, SONORA_AUDIO_CACHE_MB="64"):
+                with self.assertRaisesRegex(RuntimeError, "100"):
+                    solo.audio_cache(root)
+            with patch.dict(os.environ, SONORA_AUDIO_CACHE_MB="128",
+                            SONORA_AUDIO_CACHE_DIR=str(root / "audio-custom")):
+                folder, size = solo.audio_cache(root)
+                self.assertEqual((folder.name, size), ("audio-custom", "128"))
+                self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
 
     def test_profile_protection(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -168,6 +234,24 @@ class Soloist(unittest.TestCase):
             before = path.read_bytes()
             self.assertEqual(catalog.cached_lyrics(TRACK)["lines"], [dict(text="Test", start_ms=1240)])
             self.assertEqual(path.read_bytes(), before)
+
+    def test_desktop_spacing_ignores_an_oversized_cache_record(self):
+        from contextlib import closing
+        from sonora import APP_ID, _cached_lines
+        track_id = "A" * 22
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HOME=tmp):
+            path = Path(tmp) / ".var/app" / APP_ID / "cache/sonora/cache.sqlite"
+            path.parent.mkdir(parents=True)
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("CREATE TABLE lyrics (key TEXT, value TEXT)")
+                hit = dict(lyrics=dict(Synced=dict(lines=[dict(text="One line")])))
+                key = f"spotify:{track_id}:lyrics"
+                db.execute("INSERT INTO lyrics VALUES (?, ?)", (key, json.dumps(dict(hits=[hit]))))
+                db.commit()
+                self.assertEqual(list(_cached_lines(track_id)), ["One line"])
+                db.execute("UPDATE lyrics SET value=?", (json.dumps(dict(hits=[hit], ignored="x" * (1 << 20))),))
+                db.commit()
+                self.assertEqual(list(_cached_lines(track_id)), [])
 
     def test_keep_playing_cli(self):
         import curses
@@ -257,6 +341,61 @@ class Catalog(unittest.TestCase):
 
 
 class Lifecycle(unittest.TestCase):
+    def test_lyrics_follow_last_interested_client(self):
+        from sonora_daemon import Daemon
+        daemon = Daemon.__new__(Daemon)
+        client = Mock(wants_lyrics=False)
+        daemon.clients = {client}
+        daemon.snapshot = ("status", True, "", "Playing", 0, {"xesam:title": "test"})
+        daemon.jobs = {}
+        daemon.prefetch_lyrics = False
+        daemon.lyrics = None
+        daemon.lyric_timer = 0
+        with patch("sonora_daemon.GLib.timeout_add", return_value=3) as timer, \
+                patch("sonora_daemon.GLib.source_remove") as remove:
+            daemon.sync_lyrics()
+            timer.assert_not_called()
+            daemon.command(client, "lyrics", True)
+            daemon.command(client, "lyrics", True)
+            timer.assert_called_once_with(350, daemon.load_lyrics)
+            daemon.command(client, "lyrics", False)
+            remove.assert_called_once_with(3)
+
+    def test_lyrics_cache_is_bounded_and_negative_entries_expire_first(self):
+        from collections import OrderedDict
+        from sonora_daemon import Daemon, LYRIC_ENTRIES
+        daemon = Daemon.__new__(Daemon)
+        daemon.lyric_cache = OrderedDict()
+        daemon.lyrics = ("lyrics", {"lines": []}, False)
+        with patch("sonora_daemon.time.monotonic", return_value=100):
+            for key in range(LYRIC_ENTRIES + 1):
+                daemon.cache_lyrics(str(key), [])
+            daemon.cache_lyrics("positive", ["line"])
+        self.assertEqual(len(daemon.lyric_cache), LYRIC_ENTRIES)
+        self.assertNotIn("0", daemon.lyric_cache)
+        self.assertEqual(daemon.lyric_cache["2"][2], 400)
+        self.assertEqual(daemon.lyric_cache["positive"][2], 3700)
+
+    def test_close_releases_websocket_handlers_and_aborts_session(self):
+        from gi.repository import Soup
+        player = solo.Player.__new__(solo.Player)
+        player.closed = False
+        player.timer = player.watch = 0
+        player.cancel, player.set_cover = Mock(), Mock()
+        player.lock = player.process = None
+        session = player.session = Mock()
+        ws = session.websocket_connect_finish.return_value
+        ws.get_state.return_value = Soup.WebsocketState.OPEN
+        ws.connect.side_effect = [7, 8]
+        player.connected(session, None)
+        player.close()
+        player.close()
+        self.assertIsNone(player.ws)
+        self.assertIsNone(player.session)
+        self.assertEqual([call.args[0] for call in ws.disconnect.call_args_list], [7, 8])
+        ws.close.assert_called_once_with(1000, None)
+        session.abort.assert_called_once_with()
+
     def test_reuse_live_shared_player(self):
         from sonora_daemon import Daemon
         daemon = Mock(backend=Mock(shared=True, keep=False))
