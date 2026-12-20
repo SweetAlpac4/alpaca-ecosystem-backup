@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import socket
 import struct
+import sys
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -25,6 +26,8 @@ class NativeWave:
     def __init__(self, binary):
         self.binary = binary
         self.process = self.control = None
+        self.packet = bytearray(CUMULATIVE.size)
+        self.cumulative = memoryview(self.packet).cast("d") if sys.byteorder == "little" else None
         self.bands = {}
         self.current = {}
         self.stamp = self.deadline = 0
@@ -54,23 +57,26 @@ class NativeWave:
                     stdin=child, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             control.setblocking(False)
             self.deadline = now + 2
-        packet = None
+        received = False
         try:
             while True:
-                packet = self.control.recv(CUMULATIVE.size)
-                if not packet:
+                size = self.control.recv_into(self.packet)
+                if not size:
                     raise EOFError("visualizer stopped")
+                if size != CUMULATIVE.size:
+                    raise ValueError("invalid visualizer packet")
+                received = True
         except BlockingIOError:
             pass
         try:
             self.control.send(b"W")
         except BlockingIOError:
             pass
-        if packet is None:
+        if not received:
             if now >= self.deadline:
                 raise TimeoutError("visualizer produced no audio")
             return self.current
-        cumulative = CUMULATIVE.unpack(packet)
+        cumulative = self.cumulative if self.cumulative is not None else CUMULATIVE.unpack(self.packet)
         self.deadline = now + 2
         dt = min(.2, now - self.stamp)
         self.stamp = now
