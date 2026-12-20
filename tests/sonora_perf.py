@@ -8,6 +8,7 @@ from contextlib import ExitStack
 import json
 import math
 import os
+import signal
 from pathlib import Path
 from statistics import median
 import subprocess
@@ -104,7 +105,9 @@ def observe(runtime, seconds, action=None, stream=None):
             points[group].append(data)
         if stream:
             print(json.dumps({"elapsed_s": round(time.monotonic() - start, 1),
-                              "app": grouped["app"], "daemon": grouped["sonora_daemon.py"]}),
+                              "app": grouped["app"], "daemon": grouped["sonora_daemon.py"],
+                              "visualizer": {key: grouped[key].get("processes", 0)
+                                             for key in ("sonora-wave", "pw-record")}}),
                   file=stream, flush=True)
         previous = current
     elapsed = time.monotonic() - start
@@ -151,7 +154,11 @@ def run(args, root):
             monitor.libcamera = disabled
         }
     }""")
-    env = dict(os.environ, HOME=str(root), XDG_RUNTIME_DIR=str(runtime), PULSE_SINK="alpaca_fixture")
+    env = dict(os.environ, HOME=str(root), XDG_RUNTIME_DIR=str(runtime), PULSE_SINK="alpaca_fixture",
+               GIO_USE_VFS="local", SONORA_PERFORMANCE=args.profile)
+    env.pop("SONORA_NATIVE_WAVE", None)
+    if args.native:
+        env["SONORA_NATIVE_WAVE"] = str(args.native.resolve())
     for key in ("DISPLAY", "WAYLAND_DISPLAY", "TMUX", "TMUX_PANE", "XDG_CONFIG_HOME",
                 "XDG_DATA_HOME", "XDG_CACHE_HOME", "PULSE_SERVER", "PIPEWIRE_REMOTE",
                 "PIPEWIRE_RUNTIME_DIR", "PULSE_RUNTIME_PATH", "PINFETCH_GHOSTTY"):
@@ -175,6 +182,20 @@ def run(args, root):
         return sum((node.get("info") or {}).get("props", {}).get("application.name")
                    == "Alpaca Sonora" for node in nodes if node["type"].endswith(":Node"))
 
+    def cleanup_panels():
+        subprocess.run([*mux, "kill-server"], env=env, stderr=subprocess.DEVNULL)
+        for pid, row in sample(runtime).items():
+            if row["component"] == "sonora_daemon.py":
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+        until(lambda: not sample(runtime))
+
+    def visualizer_pid():
+        name = "sonora-wave" if args.native else "pw-record"
+        return next((pid for pid, row in sample(runtime).items() if row["component"] == name), None)
+
     result = {}
     with ExitStack() as stack:
         def stop(proc):
@@ -196,7 +217,7 @@ def run(args, root):
                         "{ factory.name=support.null-audio-sink node.name=alpaca_fixture "
                         "media.class=Audio/Sink object.linger=true audio.position=[ FL FR ] }"],
                        env=env, check=True, stdout=subprocess.DEVNULL)
-        stack.callback(subprocess.run, [*mux, "kill-server"], env=env, stderr=subprocess.DEVNULL)
+        stack.callback(cleanup_panels)
         time.sleep(.5)
         tmux("new-session", "-d", "-x", "47", "-y", "28", "sleep", "infinity")
         tmux("set-option", "-w", "remain-on-exit", "on")
@@ -221,15 +242,23 @@ def run(args, root):
         if not args.endurance:
             phase("offline")
         send("q")
+        until(lambda: tmux("display-message", "-p", "-t", ":0", "#{pane_dead}") == "1")
+        if not endpoint.exists():
+            raise RuntimeError("Warm attach missed the running daemon")
+        result["warm_ms"] = ready(open_panel(), "Buka Sonora")
+        send("q")
         until(lambda: not endpoint.exists())
-        result["warm_ms"] = ready(open_panel("--local", str(music), "--keep-playing"), "alpha")
+        result["local_ready_ms"] = ready(open_panel("--local", str(music), "--keep-playing"), "alpha")
         if not args.endurance:
             phase("local_stopped")
         start = time.monotonic()
         send("Space")
         result["play_to_lyrics_ms"] = ready(start, "Fixture lyrics")
+        start = time.monotonic()
         send("v")
-        result["first_spectrum_ms"] = until(lambda: visible("▁▁"))
+        result["first_spectrum_ms"] = ready(start, "▁▁")
+        if not visualizer_pid():
+            raise RuntimeError("The requested visualizer did not produce the measured frame")
         if args.endurance:
             target = args.endurance.resolve()
             with target.open("w") as stream:
@@ -237,6 +266,8 @@ def run(args, root):
                 result["endurance"] = observe(runtime, args.seconds, lambda: send(next(key)), stream)
         else:
             phase("spectrum")
+            if args.audio_graph:
+                result["audio_graph"] = command(["pw-top", "-b", "-n", "2"], env=env, timeout=5)
             tmux("new-window", "-d", panel)
             tmux("send-keys", "-t", ":1", "v")
             phase("two_panels")
@@ -249,14 +280,40 @@ def run(args, root):
             phase("paused")
             send("Space")
             until(lambda: visible("Memutar"))
+        if args.crash_check:
+            if not args.endurance:
+                send("v")
+            until(lambda: visible("▁▁"))
+            before = sample(runtime)
+            old = next(pid for pid, row in before.items() if row["component"] == "sonora_daemon.py")
+            reader = visualizer_pid()
+            os.kill(old, signal.SIGKILL)
+            until(lambda: visible("Berhenti"))
+            until(lambda: reader not in sample(runtime))
+            after = sample(runtime)
+            if not any(pid != old and row["component"] == "sonora_daemon.py"
+                       for pid, row in after.items()):
+                raise RuntimeError("TUI failed to reconnect after its daemon crashed")
+            send("Space")
+            until(lambda: visible("▁▁"))
+            result["daemon_crash_recovered"] = True
         send("q")
         time.sleep(1.5)
         if not endpoint.exists() or node_count() != 1:
             raise RuntimeError("Playback did not survive the last panel")
         result["reconnect_ms"] = ready(open_panel(), "Memutar")
+        if args.resize_check:
+            tmux("resize-window", "-t", ":0", "-x", "18", "-y", "10")
+            until(lambda: visible("Perbesar panel"))
+            tmux("resize-window", "-t", ":0", "-x", "47", "-y", "28")
+            until(lambda: visible("Memutar"))
+            result["resize"] = True
         send("Space")
         until(lambda: visible("Dijeda"))
         send("q")
+        until(lambda: tmux("display-message", "-p", "-t", ":0", "#{pane_dead}") == "1")
+        if tmux("display-message", "-p", "-t", ":0", "#{pane_dead_status}") != "0":
+            raise RuntimeError("Panel exited abnormally")
         until(lambda: not endpoint.exists() and not node_count())
         until(lambda: all(row["component"] == "tmux" for row in sample(runtime).values()))
         result["cleanup"] = True
@@ -267,10 +324,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=REPO)
     parser.add_argument("--seconds", type=int, default=5)
+    parser.add_argument("--profile", choices=("eco", "balanced", "performance"), default="balanced")
+    parser.add_argument("--native", type=Path, help="test this native worker and disallow silent fallback")
+    parser.add_argument("--audio-graph", action="store_true", help="sample pw-top during active playback")
+    parser.add_argument("--crash-check", action="store_true", help="kill the private daemon and verify reconnection")
+    parser.add_argument("--resize-check", action="store_true", help="shrink and restore the pane without keyboard input")
     parser.add_argument("--endurance", type=Path, help="write one JSON record per sample")
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     args.repo = args.repo.resolve()
+    if args.seconds < 2:
+        parser.error("--seconds requires at least two samples")
     if not args.inside:
         raise SystemExit(subprocess.run(["dbus-run-session", "--", "/usr/bin/python3",
                                          __file__, *os.sys.argv[1:], "--inside"]).returncode)
