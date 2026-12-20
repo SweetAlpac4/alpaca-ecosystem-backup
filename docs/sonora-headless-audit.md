@@ -1,6 +1,6 @@
 # Audit Sonora headless di Intel N100
 
-Basis audit adalah `2516cc4`, sama dengan `origin/main` saat checkout. Seri baru memakai GStreamer lokal, D-Bus dan PipeWire privat, serta WAV stereo sintetik di null sink. Pada seri pendek yang diulang bergantian, dua panel dengan spektrum memakai median **8,63% → 6,97% → 5,98%** dari satu inti untuk baseline, jalur Python setelah optimasi, dan kandidat Rust. Untuk satu panel, PSS aktif turun **53,5 → 44,0 MiB** pada kandidat Rust. Target Spotify dari [pengukuran terdahulu](sonora-spotify.md) memerlukan pengukuran pasangan baru dengan akun aktif.
+Basis audit adalah `2516cc4`, sama dengan `origin/main` saat checkout. Seri baru memakai GStreamer lokal, D-Bus dan PipeWire privat, serta WAV stereo sintetik di null sink. Pada seri pendek yang diulang bergantian, dua panel dengan spektrum memakai median **8,63% → 6,97% → 5,98%** dari satu inti untuk baseline, jalur Python setelah optimasi, dan kandidat Rust. Untuk satu panel, PSS aktif turun **53,5 → 44,0 MiB** pada kandidat Rust. Baseline dan kandidat kemudian diukur dengan akun Spotify yang sama dalam [benchmark live terpisah](sonora-spotify-live-ab.md).
 
 ## Temuan dan keputusan
 
