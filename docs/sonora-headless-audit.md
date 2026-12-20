@@ -13,7 +13,7 @@ Basis audit adalah `2516cc4`, sama dengan `origin/main` saat checkout. Seri baru
 | Lirik | [Daemon](../terminal/sonora/config/sonora_daemon.py) dulu menjadwalkan pemuatan setiap pergantian lagu meski semua panel menampilkan spektrum. Lirik lokal, cache Flatpak dan LRCLIB melalui jalur yang berbeda. | Klien menyatakan apakah lirik terlihat. Satu pekerjaan per trek dibagikan. Cache Spotify LRU memuat maksimal 16 hasil dan 1 MiB data terenkode. Hasil positif berlaku satu jam, 404 berlaku lima menit, dan respons 429/503 memakai jeda layanan. Prefetch tersedia dengan opt-in. |
 | Artwork | [CoverRead](../terminal/sonora/config/sonora_catalog.py) memakai satu pembaca GIO aktif, buffer maksimal 8 MiB dan satu berkas sampul milik sesi. Artwork skala terminal memakai renderer yang sama dengan sebelumnya. | Pertahankan sampul asli untuk MPRIS. Ukur resolusi CDN dalam uji akun aktif sebelum mengubah ukuran unduhan. |
 | IPC dan proses | [Klien daemon](../terminal/sonora/config/sonora_daemon.py) memiliki output maksimal 4 MiB per sambungan dan melewati frame wave saat output macet. Socket runtime bersama dilindungi oleh satu kunci direktori. | TUI membaca banyak pesan sekaligus, mengambil wave terbaru per batch sebelum menggambar. Guard parent-death berlaku pada helper discovery dan capture. Crash dan reconnect lokal diuji dengan socket dan proses tersendiri. |
-| Cache audio, jaringan dan katalog | [Soloist](../terminal/sonora/config/sonora_soloist.py) memakai batas tetap 512 MB. [Katalog](../terminal/sonora/config/sonora_oauth.py) mengakses Web API atas permintaan dengan paginasi terbatas. SQLite cache lirik Flatpak dibaca hanya dalam profil bersama. | Ekspos batas cache 100/128/256/512 MB dan jalur cache audio privat. Binary Soloist `2.0.0.40 --help` menyatakan minimum 100 MB. Konfigurasi cache tidak menyentuh jalur pairing, PKCE, token, atau setelan audio. |
+| Cache audio, jaringan dan katalog | [Soloist](../terminal/sonora/config/sonora_soloist.py) memakai batas tetap 512 MB. [Katalog](../terminal/sonora/config/sonora_oauth.py) mengakses Web API atas permintaan dengan paginasi terbatas. Pembacaan cache lirik Flatpak dibatasi 1 MiB per entri. Jalur koreksi spasi desktop juga membatasi referensi hingga 4.096 baris. | Ekspos batas cache 100/128/256/512 MB dan jalur cache audio privat. Binary Soloist `2.0.0.40 --help` menyatakan minimum 100 MB. Konfigurasi cache tidak menyentuh jalur pairing, PKCE, token, atau setelan audio. |
 
 ## Arsitektur terbaru
 
@@ -113,14 +113,41 @@ Pada baseline, pergeseran ke swap menjelaskan sebagian besar turunnya PSS reside
 
 Probe GStreamer terisolasi berlangsung 600 detik dengan 120 pergantian trek dan `tracemalloc`. Pss_Anon naik 26.752 → 27.512 KiB. `gc.collect()` membebaskan sekitar 13 KiB heap Python tanpa mengubah USS teramati; `malloc_trim(0)` kemudian mengembalikan 656 KiB USS. FD selama pemutaran bertahan di 15 dan menjadi 6 setelah Player dilepas. Probe menunjukkan sebagian retensi dapat direklamasi oleh allocator. Pertumbuhan anonim daemon penuh masih lebih besar daripada probe Player terisolasi. Tiga ulangan buffer artwork sintetis memberi median kenaikan USS sekitar 1,35 MiB di kedua versi setelah 61 unduhan in-memory. Uji ini mencakup callback GIO dan alokasi gambar; koneksi TLS produksi tetap di luar cakupan.
 
+Pada build akhir, dua putaran lokal 30 menit memakai pergantian trek sekitar lima detik. Tanpa visualizer, Pss_Anon daemon naik 26.500 → 27.464 KiB dan CPU grup 2,00% satu inti. Dengan Rust aktif, Pss_Anon daemon naik 26.516 → 32.856 KiB dan CPU grup 4,34%. Kedua putaran mencatat SwapPss nol. FD daemon berpuncak di 21 dan 22. Capture Rust hadir pada semua 1.745 sampel putaran spektrum; putaran lirik mengamati nol proses visualizer pada 1.753 sampel. Kenaikan pada jalur spektrum tetap muncul setelah buffer penerima dipakai ulang.
+
+Instrumentasi tambahan selama sepuluh menit pada salinan daemon di fixture mengikuti pemutaran dan capture aktif. Pss_Anon naik 29.652 → 34.500 KiB, dengan heap Python terjejak 2.599.811 → 2.708.290 byte. `gc.collect()` membebaskan sekitar 39 KB heap Python dan USS teramati bertahan. `malloc_trim(0)` lalu mengembalikan 3.140 KiB USS. Sebagian besar kenaikan dalam probe ini berupa halaman yang dapat dikembalikan oleh allocator. Sumber retensi yang tersisa memerlukan profil alokasi native. Daur ulang worker capture tiap pergantian node lokal, pengolahan frame, dan IPC spektrum masih berjalan dalam eksperimen yang sama.
+
 Perubahan akhir pada penerima frame Rust memakai satu buffer paket. Mikrobenchmark tiga batch, masing-masing 4.000 pasangan lebar 14 dan 26, memakai median 36,42 → 20,56 µs per pasangan dan puncak heap Python teramati 68.256 → 3.008 byte. Seri pendek proses dan putaran 30 menit dilakukan sebelum perubahan kecil ini.
+
+### Dua jam
+
+Kedua putaran selesai dalam 7.200 detik dengan pergantian trek sekitar lima detik. Baseline merekam 6.992 sampel dan kandidat Rust 6.996 sampel. Helper yang dipilih hadir pada seluruh sampel masing-masing versi. Kedua putaran melepas soket, stream, dan proses aplikasi setelah pengujian. Putaran Rust dua jam memakai versi worker sebelum optimasi buffer penerima. Putaran 30 menit build akhir memverifikasi optimasi buffer dan cleanup pada kode terbaru.
+
+| Metrik dua jam | Baseline | Kandidat Rust |
+| --- | ---: | ---: |
+| PSS grup median / maksimum, KiB | 63.534 / 68.539 | 51.521 / 53.758 |
+| USS grup median / maksimum, KiB | 59.468 / 64.772 | 47.308 / 50.184 |
+| RSS grup median / maksimum, KiB | 105.260 / 105.680 | 91.208 / 91.568 |
+| SwapPss grup median / maksimum, KiB | 0 / 0 | 0 / 0 |
+| CPU grup rata-rata, % satu inti | 6,28 | 4,42 |
+| Context switch grup per detik | 253,40 | 266,36 |
+| FD grup median / maksimum | 49 / 50 | 50 / 51 |
+| Thread / proses median grup | 14 / 3 | 14 / 3 |
+| I/O baca storage teramati, byte | 188.416 | 16.384 |
+| Pss_Anon daemon awal / menit 60 / akhir, KiB | 32.340 / 39.996 / 40.148 | 26.396 / 33.936 / 34.104 |
+
+Selama jam kedua Pss_Anon daemon bertambah 152 KiB pada baseline dan 168 KiB pada kandidat. Kenaikan pada jam pertama lebih besar. PSS grup juga dipengaruhi perubahan porsi file-backed saat proses lain berhenti. Putaran endurance berlangsung sebagian bersamaan; penghematan CPU dan memori dinilai dari ulangan pendek yang dijalankan bergantian. Endurance enam jam dan target resource Spotify live masih memerlukan pengujian.
+
+![Kurva memori dua jam, paging baseline, dan perbandingan PSS anonim dengan serta tanpa visualizer](previews/sonora-endurance.png)
+
+Kurva memakai median pengamatan per menit. Panel atas berasal dari putaran dua jam. Panel bawah kiri menunjukkan perpindahan halaman ke swap pada putaran baseline 30 menit. Panel bawah kanan memakai dua putaran 30 menit build akhir. [Sampel mentah dan ringkasan endurance](previews/sonora-endurance-data.zip)
 
 ## Validasi dan batas pengukuran
 
 - Smoke GStreamer memeriksa lirik LRC, pemilihan playlist, spektrum, MPRIS, klien bersamaan, remote, sleep timer, mulai tanpa TUI, pemutaran lanjutan setelah panel tutup, dan cleanup. TUI Eco + Rust lulus resize, crash daemon, reconnect, dan cleanup. Tes RSS/USS tambahan mengisolasi antrean dan parser di fixture.
 - [Fixture Soloist](../tests/sonora_soloist_lifecycle.py) menutup WebSocket dan membunuh proses backend pada dua sesi terpisah. Listener pengganti berhasil divalidasi sesuai PID; kedua sesi melepas proses dan soket. Ini menguji control plane loopback. Spotify produksi, gangguan WAN, codec provider, penggunaan cache audio aktual dan recovery audio yang sedang ditransmisikan memerlukan akun dan sesi uji terpisah.
 - `--remote diagnostics` diuji pada null sink untuk format, sample rate, kanal, sink, periode buffer dan counter xrun/error. Periode buffer dihitung dari quantum dibagi rate. Uji pemulihan lokal mengembalikan posisi dan lagu setelah daemon keluar. Statistik opt-in diuji setelah pemutaran, jeda dan restart.
-- Suite penuh lulus 78 tes dalam namespace PID privat. Dua eksekusi suite di host menemui race `ProcessLookupError` pada tes timeout proses Pinfetch. Tes Pinfetch itu lulus dalam tiga ulangan mandiri pada baseline, dan suite baseline 64/64 lulus. Modul Pinfetch berada di luar perubahan ini.
+- Suite penuh lulus 79 tes dalam namespace PID privat. Dua eksekusi suite di host menemui race `ProcessLookupError` pada tes timeout proses Pinfetch. Tes Pinfetch itu lulus dalam tiga ulangan mandiri pada baseline, dan suite baseline 64/64 lulus. Modul Pinfetch berada di luar perubahan ini.
 - Unit DSP Rust memvalidasi ring wrap, FFT stereo berlawanan fase dan lokasi puncak. Tes Python membandingkan smoothing dan posisi band Rust/Python. Tes rendering membandingkan sel render incremental dengan repaint referensi.
 - Existing binary Soloist pada host tetap menjalankan sesi pengguna. Tidak ada katalog, profil Flatpak, pairing atau token yang dipakai pengujian baru. Isolasi aktual untuk fixture Soloist dapat dijalankan dengan `bwrap --unshare-pid --unshare-net --ro-bind / / --bind /tmp /tmp --proc /proc --dev-bind /dev /dev --die-with-parent dbus-run-session -- /usr/bin/python3 tests/sonora_soloist_lifecycle.py`.
 - Reproduksi seri pendek dengan `/usr/bin/python3 tests/sonora_perf.py --repo /jalur/checkout --seconds 6 --audio-graph`. Tambahkan `--native /jalur/sonora-wave` untuk mewajibkan helper Rust. Untuk endurance tambahkan `--seconds 1800 --endurance /jalur/sampel.jsonl`. Uji tambahan tersedia lewat `--resize-check` dan `--crash-check`. Runner membuat null sink privat. Probe allocator GStreamer dapat diulang dengan `SONORA_MEMORY_SECONDS=600 bash tests/sonora_local_smoke.sh`.
