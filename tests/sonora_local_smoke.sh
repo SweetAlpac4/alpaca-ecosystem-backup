@@ -129,5 +129,15 @@ mux send-keys q
 sleep 2
 test "$(streams)" = 0
 test ! -S "$XDG_RUNTIME_DIR/pinfetch-$(id -u)/sonora.sock"
+"$panel" --local "$HOME/music" --headless
+"$panel" --remote status | python3 -c 'import json, sys; assert json.load(sys.stdin)["PlaybackStatus"] == "Playing"'
+if mux list-sessions 2>/dev/null; then
+    echo "Headless command unexpectedly opened tmux" >&2
+    exit 1
+fi
+"$panel" --remote pause
+sleep 2
+test "$(streams)" = 0
+test ! -S "$XDG_RUNTIME_DIR/pinfetch-$(id -u)/sonora.sock"
 echo "Sonora local playback, MPRIS, queue and cleanup passed."
 SESSION

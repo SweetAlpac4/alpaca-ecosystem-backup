@@ -355,12 +355,13 @@ def main(screen):
         panel.close()
 
 
-def remote(*message):
+def remote(*message, start=False):
     try:
-        with connect(start=False) as sock:
-            sock.settimeout(3)
+        timeout = 8 if start else 3
+        with connect(start=start) as sock:
+            sock.settimeout(timeout)
             sock.sendall(encode("lyrics", False) + encode(*message))
-            deadline = time.monotonic() + 3
+            deadline = time.monotonic() + timeout
             with sock.makefile("rb") as stream:
                 while (remaining := deadline - time.monotonic()) > 0:
                     sock.settimeout(remaining)
@@ -413,7 +414,10 @@ if __name__ == "__main__":
         parser.add_argument("--jukebox", action="store_true", help="Pakai callback PKCE Alpi’s Jukebox")
         source.add_argument("--local", type=Path, metavar="FOLDER", help="Putar audio lokal tanpa GUI")
         parser.add_argument("--keep-playing", action="store_true", help="Lanjutkan pemutaran setelah q")
+        parser.add_argument("--headless", action="store_true", help="Mulai pemutaran lokal tanpa membuka panel")
         opts = parser.parse_args()
+        if opts.headless and not opts.local:
+            parser.error("--headless memerlukan --local")
         if opts.jukebox and not opts.catalog_login:
             parser.error("--jukebox memerlukan --catalog-login")
         if opts.remote or opts.sleep is not None:
@@ -437,6 +441,8 @@ if __name__ == "__main__":
             if not opts.local.is_dir():
                 parser.error("Folder musik tidak ditemukan")
             local_dir = str(opts.local.resolve())
+            if opts.headless:
+                raise SystemExit(remote("local-headless", local_dir, start=True))
         keep_playing = opts.keep_playing
     else:
         spotify = default_profile()

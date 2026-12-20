@@ -150,12 +150,13 @@ class Daemon:
         if self.backend:
             if getattr(self.backend, "spotify", False) or str(self.backend.library.root) != folder:
                 client.send("notice", "Folder lain sedang aktif")
-            elif keep:
+                return False
+            if keep:
                 self.backend.keep = True
-            return
+            return True
         if self.snapshot[1]:
             client.send("notice", "Tutup Sonora desktop sebelum memutar musik lokal")
-            return
+            return False
         try:
             from sonora_local import Player
             self.backend = Player(folder, keep, self.changed,
@@ -163,9 +164,10 @@ class Daemon:
         except (ImportError, ValueError, OSError, RuntimeError, GLib.Error) as exc:
             client.send("notice", str(exc) if isinstance(exc, RuntimeError) else
                         "Periksa folder musik dan instalasi GStreamer")
-            return
+            return False
         self.wave.local = True
         self.changed()
+        return True
 
     def start_spotify(self, client, shared, keep):
         if self.backend:
@@ -261,7 +263,7 @@ class Daemon:
         if action not in REMOTE and action != "status":
             client.send("remote", False, "Perintah remote tidak dikenal")
             return
-        if not self.snapshot[1]:
+        if not (self.backend or self.snapshot[1]):
             client.send("remote", False, NOT_RUNNING)
             return
         if action == "status":
@@ -285,6 +287,14 @@ class Daemon:
             self.sleep(client, args[0])
         elif name == "local":
             self.start_local(client, *args)
+        elif name == "local-headless" and len(args) == 1 and isinstance(args[0], str):
+            if self.start_local(client, args[0], True):
+                if self.backend.status == "Playing":
+                    client.send("remote", True, None)
+                else:
+                    self.remote(client, "play")
+            else:
+                client.send("remote", False, "Sesi lokal tidak dapat dimulai")
         elif name == "spotify" and len(args) == 2 and all(type(a) is bool for a in args):
             self.start_spotify(client, *args)
         elif name == "spotify-control" and self.backend and getattr(self.backend, "spotify", False):
