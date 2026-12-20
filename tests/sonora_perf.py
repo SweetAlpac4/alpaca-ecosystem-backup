@@ -44,9 +44,9 @@ def counters(path):
             and value.split()[0].isdigit()}
 
 
-def sample(runtime):
+def sample(runtime, extra=()):
     result = {}
-    expected = {"spotify-panel", "sonora_daemon.py", "pw-record", "sonora-wave"} | INFRASTRUCTURE
+    expected = {"spotify-panel", "sonora_daemon.py", "pw-record", "sonora-wave"} | INFRASTRUCTURE | set(extra)
     marker = os.fsencode("XDG_RUNTIME_DIR=" + str(runtime))
     for proc in Path("/proc").glob("[0-9]*"):
         try:
@@ -81,9 +81,9 @@ def sample(runtime):
     return result
 
 
-def observe(runtime, seconds, action=None, stream=None):
+def observe(runtime, seconds, action=None, stream=None, *, extra=(), verify=None):
     start = time.monotonic()
-    previous = sample(runtime)
+    previous = sample(runtime, extra)
     points = defaultdict(list)
     totals = defaultdict(lambda: defaultdict(float))
     last_action = start
@@ -92,7 +92,9 @@ def observe(runtime, seconds, action=None, stream=None):
             action()
             last_action = now
         time.sleep(min(1, max(0, seconds - (now - start))))
-        current = sample(runtime)
+        current = sample(runtime, extra)
+        if verify:
+            verify(current)
         grouped = defaultdict(lambda: defaultdict(int))
         for pid, row in current.items():
             group = row["component"]
