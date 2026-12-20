@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 from sonora import Choice
-from sonora_ipc import config_value
+from sonora_ipc import MODE_ACTIONS, config_value, playback_modes
 
 AUDIO = {".wav", ".flac", ".ogg", ".opus", ".mp3", ".m4a", ".aac", ".oga"}
 PLAYLIST = {".m3u", ".m3u8"}
@@ -75,9 +75,8 @@ class Library:
             raise RuntimeError("Tidak ada lagu lokal di folder ini")
         self.tracks = sorted(tracks)
         self.playlists = sorted(playlists)
-        self.queue = self.tracks
-        self.index = 0
-        self.playlist = None
+        self.loop = "None"
+        self.set_queue(self.tracks, None, False)
         self.known = {p.as_uri(): p for p in tracks + playlists}
 
     def files(self):
@@ -90,9 +89,68 @@ class Library:
             path = Path(folder)
             yield from (path / name for name in names)
 
+    def require_file(self, path):
+        if (not path or path.is_symlink() or not path.is_file()
+                or not path.resolve().is_relative_to(self.root)):
+            raise RuntimeError("Berkas lokal tidak tersedia")
+
+    def set_queue(self, tracks, playlist, shuffled, index=None):
+        # Keep the original row for checkpoints, even for duplicate M3U entries.
+        order = None
+        if shuffled:
+            from random import shuffle
+            order = list(range(len(tracks)))
+            if index is not None:
+                order.remove(index)
+            shuffle(order)
+            if index is not None:
+                order.insert(0, index)
+        if index is None:
+            index = order[0] if order else 0
+            if playlist:
+                self.require_file(tracks[index])
+        self.queue, self.playlist, self.order, self.index = tracks, playlist, order, index
+
+    def set_mode(self, command):
+        shuffled, self.loop = playback_modes(command, self.order is not None, self.loop)
+        if shuffled != (self.order is not None):
+            self.set_queue(self.queue, self.playlist, shuffled, self.index)
+
+    def traversal(self):
+        queue, order, index = self.queue, self.order, self.index
+        if order is None:
+            return queue, range(len(queue)), index
+        return queue, order, order.index(index)
+
+    def move(self, step):
+        queue, order, cursor = self.traversal()
+        target = cursor + step
+        if self.loop == "Playlist":
+            target %= len(queue)
+        elif not 0 <= target < len(queue):
+            return False
+        self.index = order[target]
+        return True
+
+    def upcoming(self):
+        queue, order, cursor = self.traversal()
+        for row in order[cursor + 1:]:
+            yield row, queue[row]
+        if self.loop == "Playlist":
+            for row in order[:cursor]:
+                yield row, queue[row]
+
     def choices(self, mode, query, cancelled=None):
-        items = self.playlists if mode == "playlist" else (
-            self.tracks if query else self.queue[self.index + 1:])
+        if mode == "song" and not query:
+            seen = set()
+            choices = []
+            for row, item in self.upcoming():
+                # Plain links select the first match. Disambiguate later copies.
+                link = item.as_uri() + (f"#{row}" if item in seen else "")
+                seen.add(item)
+                choices.append(Choice(item.stem, self.root.name, link))
+            return choices
+        items = self.playlists if mode == "playlist" else self.tracks
         needle = query.casefold()
         matches = [item for item in items if needle in item.stem.casefold()]
         if not matches and self.fuzzy and 3 <= len(needle) <= 200:
@@ -113,10 +171,20 @@ class Library:
         scores.sort(key=lambda hit: (-hit[0], hit[1]))
         return [path for _, path in scores[:30]]
 
-    def select(self, link):
-        item = self.known.get(link)
-        if not item or item.is_symlink() or not item.is_file():
+    def select(self, link, mode=None):
+        if not isinstance(link, str):
             raise RuntimeError("Berkas lokal tidak tersedia")
+        uri, marker, row = link.partition("#")
+        item = self.known.get(uri)
+        self.require_file(item)
+        if mode is not None and (mode not in ("ShuffleOn", "Sequential") or item not in self.playlists):
+            raise RuntimeError("Mode putar hanya untuk playlist")
+        if marker:
+            if (not row.isdecimal() or len(row) > len(str(LIMIT))
+                    or int(row) >= len(self.queue) or self.queue[int(row)] != item):
+                raise RuntimeError("Antrean sudah berubah")
+            self.index = int(row)
+            return
         if item in self.playlists:
             tracks = []
             for line in read_text(item):
@@ -130,11 +198,15 @@ class Library:
                         raise RuntimeError("Playlist terlalu panjang")
             if not tracks:
                 raise RuntimeError("Playlist tidak berisi lagu dari folder ini")
-            self.queue, self.index, self.playlist = tracks, 0, item.as_uri()
-        elif item in self.queue[self.index + 1:]:
-            self.index = self.queue.index(item, self.index + 1)
+            shuffled = self.order is not None if mode is None else mode == "ShuffleOn"
+            self.set_queue(tracks, item.as_uri(), shuffled)
+            if mode is not None:
+                self.loop = "None"
+        elif item in self.queue:
+            self.index = next((row for row, track in self.upcoming() if track == item),
+                              self.queue.index(item))
         else:
-            self.queue, self.index, self.playlist = self.tracks, self.tracks.index(item), None
+            self.set_queue(self.tracks, None, self.order is not None, self.tracks.index(item))
 
 
 class Player:
@@ -185,9 +257,7 @@ class Player:
     def load(self):
         self.stop()
         path = self.library.queue[self.library.index]
-        if (path.is_symlink() or not path.is_file()
-                or not path.resolve().is_relative_to(self.library.root)):
-            raise RuntimeError("Berkas lokal tidak tersedia")
+        self.library.require_file(path)
         self.pipeline.set_property("uri", path.as_uri())
         self.serial += 1
         self.meta = {"xesam:title": path.stem, "xesam:url": path.as_uri(),
@@ -244,10 +314,13 @@ class Player:
         self.bus.remove_signal_watch()
 
     def control(self, command):
+        if command in MODE_ACTIONS:
+            self.library.set_mode(command)
+            self.changed()
+            return
         gst = self.gst
         if command in ("Next", "Previous"):
-            new = self.library.index + (1 if command == "Next" else -1)
-            self.library.index = max(0, min(len(self.library.queue) - 1, new))
+            self.library.move(1 if command == "Next" else -1)
             self.load()
         if command == "Stop":
             self.stop()
@@ -265,8 +338,8 @@ class Player:
                 self.checkpoint()
         self.changed()
 
-    def play(self, link):
-        self.library.select(link)
+    def play(self, link, mode=None):
+        self.library.select(link, mode)
         self.load()
         self.control("Play")
 
@@ -276,9 +349,11 @@ class Player:
             self.stop()
             self.notice("Gagal memutar audio. Periksa codec dan output.")
         elif msg.type == kind.EOS:
-            if self.library.index + 1 < len(self.library.queue):
+            if self.library.loop == "Track" or self.library.move(1):
                 try:
-                    self.control("Next")
+                    self.load()
+                    self.control("Play")
+                    return
                 except (OSError, RuntimeError):
                     self.stop()
                     self.notice("Lagu berikutnya tidak tersedia")
@@ -308,4 +383,5 @@ class Player:
         if known:
             meta["mpris:length"] = length // 1000
         return {"PlaybackStatus": self.status, "Position": position // 1000 if ok else 0,
-                "Metadata": meta}
+                "Metadata": meta, "Shuffle": self.library.order is not None,
+                "LoopStatus": self.library.loop}

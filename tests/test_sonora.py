@@ -201,7 +201,8 @@ class LocalFiles(unittest.TestCase):
         from types import SimpleNamespace
         player = self.local.Player.__new__(self.local.Player)
         player.gst = SimpleNamespace(MessageType=SimpleNamespace(ERROR=0, EOS=1))
-        player.library = SimpleNamespace(index=0, queue=["song"])
+        player.library = self.local.Library(self.root)
+        player.library.index = len(player.library.queue) - 1
         player.stop, player.checkpoint, player.changed = Mock(), Mock(), Mock()
         player.message(None, SimpleNamespace(type=1))
         player.stop.assert_called_once()
