@@ -178,6 +178,25 @@ class LocalFiles(unittest.TestCase):
         stop.set()
         self.assertEqual(library.choices("song", "fisrt song", stop), [])
 
+    def test_local_session_restores_the_exact_playlist_row(self):
+        from sonora_session import Session
+        with patch.dict("os.environ", XDG_DATA_HOME=str(self.root)):
+            data = self.root / "repeat.m3u"
+            data.write_text("other.flac\nfirst song.wav\nother.flac\n")
+            library = self.local.Library(self.root)
+            library.select(data.as_uri())
+            library.index = 2
+            session = Session(library.root)
+            session.save(library, 12_000_000_000)
+            restored = self.local.Library(self.root)
+            self.assertEqual(session.restore(restored), 12_000_000_000)
+            self.assertEqual(restored.queue, library.queue)
+            self.assertEqual(restored.index, 2)
+            data.unlink()
+            restored = self.local.Library(self.root)
+            self.assertEqual(session.restore(restored), 12_000_000_000)
+            self.assertEqual(restored.queue[restored.index], self.second)
+
     def test_synced_lyrics_and_cover(self):
         lrc = self.first.with_suffix(".lrc")
         lrc.write_text("[ti:Title]\n[00:04.50][00:01.02]one\n[00:02.009]two")

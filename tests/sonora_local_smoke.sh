@@ -150,5 +150,30 @@ fi
 sleep 2
 test "$(streams)" = 0
 test ! -S "$XDG_RUNTIME_DIR/pinfetch-$(id -u)/sonora.sock"
+test ! -e "$HOME/.local/share/alpaca-sonora/listening.sqlite3"
+install -d -m 700 "$HOME/.config/alpaca-sonora"
+printf '%s\n' on > "$HOME/.config/alpaca-sonora/resume-local"
+printf '%s\n' on > "$HOME/.config/alpaca-sonora/listening-stats"
+"$panel" --local "$HOME/music" --headless
+"$panel" --remote next
+sleep 2
+"$panel" --remote pause
+sleep 2
+test ! -S "$XDG_RUNTIME_DIR/pinfetch-$(id -u)/sonora.sock"
+"$panel" --listening-stats | python3 -c '
+import json, sys
+result, = json.load(sys.stdin)
+assert result["source"] == "local" and result["seconds"] >= 1 and result["starts"] >= 1, result'
+"$panel" --local "$HOME/music" --headless
+sleep 1
+"$panel" --remote status | python3 -c '
+import json, sys
+status = json.load(sys.stdin)
+assert status["PlaybackStatus"] == "Playing", status
+assert status["Metadata"]["xesam:title"] == "beta" and status["Position"] >= 2_000_000, status'
+"$panel" --remote pause
+sleep 2
+test "$(streams)" = 0
+test ! -S "$XDG_RUNTIME_DIR/pinfetch-$(id -u)/sonora.sock"
 echo "Sonora local playback, MPRIS, queue and cleanup passed."
 SESSION
