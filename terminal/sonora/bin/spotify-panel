@@ -36,7 +36,7 @@ class Panel:
         self.levels = []
         self.socket = None
         self.sequence = 0
-        self.playback = 0
+        self.playback = self.position = 0
         self.online = False
         self.status = ""
         self.status_note = NOT_RUNNING
@@ -102,6 +102,7 @@ class Panel:
                 self.lines = []
                 self.starts = []
                 self.line_index = 0
+                self.levels = []
                 self.lyric_note = "Memuat lirik…"
         elif name == "lyrics":
             self.lyrics(args[0])
@@ -227,11 +228,75 @@ class Panel:
                     return action
         return None
 
+    def input(self, screen):
+        for _ in range(64):
+            try:
+                key = screen.get_wch()
+                key = self.mouse() if key == curses.KEY_MOUSE else KEYS.get(key, key)
+            except curses.error:
+                return False, False
+            if key == "q" and not self.mode:
+                if os.getenv("PINFETCH_GHOSTTY") == "1" and os.getenv("TMUX_PANE"):
+                    subprocess.run(["tmux", "display-message", "-d", "3500",
+                                    "Buka panel Sonora lagi dengan Ctrl+b lalu Shift+s"],
+                                   stderr=subprocess.DEVNULL)
+                return True, False
+            self.handle(key)
+        return False, True
+
+    def read_socket(self):
+        data = self.socket.recv(65536)
+        if not data:
+            raise ConnectionError("Sonora IPC")
+        self.buffer.extend(data)
+        if len(self.buffer) > 4 * 1024 * 1024 + 65536:
+            raise ConnectionError("Sonora IPC")
+        *lines, self.buffer = self.buffer.split(b"\n")
+        # Keep the newest frame per width within the read. Flush it before a
+        # control/status event so the resulting state respects wire order.
+        wave = None
+        for line in lines:
+            message = json.loads(line)
+            if message[0] == "wave":
+                if message[1] == self.width:
+                    wave = message
+            else:
+                if wave:
+                    self.receive(*wave)
+                    wave = None
+                self.receive(*message)
+        if wave:
+            self.receive(*wave)
+
     def run(self, screen):
         screen.nodelay(True)
-        next_frame = 0
+        # SIGWINCH can arrive with no bytes on stdin (including a tmux resize).
+        # Feed it into select without a periodic resize/read probe.
+        reader, writer = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+        handler = signal.signal(signal.SIGWINCH, lambda *_: None)
+        wakeup = signal.set_wakeup_fd(writer)
+        try:
+            self.event_loop(screen, reader)
+        finally:
+            signal.set_wakeup_fd(wakeup)
+            signal.signal(signal.SIGWINCH, handler)
+            os.close(reader)
+            os.close(writer)
+
+    def event_loop(self, screen, resize):
+        ready = []
         while True:
             now = time.monotonic()
+            if resize in ready:
+                os.read(resize, 4096)
+                cols, rows = os.get_terminal_size(0)
+                if curses.is_term_resized(rows, cols):
+                    curses.resizeterm(rows, cols)
+            if self.socket in ready:
+                try:
+                    self.read_socket()
+                except (OSError, ValueError, KeyError, TypeError, IndexError):
+                    self.disconnect()
             if not self.socket and now >= self.reconnect_at:
                 try:
                     self.socket = connect()
@@ -242,49 +307,29 @@ class Panel:
                         self.send("spotify", spotify == "sonora", keep_playing)
                 except OSError:
                     self.reconnect_at = now + 1
+            quit_panel, buffered = self.input(screen) if 0 in ready or resize in ready else (False, False)
+            if quit_panel:
+                return
+            now = time.monotonic()
             if now >= self.notice_until:
                 self.notice = ""
-            if now >= next_frame:
-                self.position = max(0, self.playback)
-                if self.status == "Playing":
-                    self.position += int((now - self.stamp) * 1_000_000)
-                if self.width and (not self.wave_view or self.mode or self.status != "Playing"
-                                   or screen.getmaxyx()[0] < 11):
-                    self.sample(0)
-                self.view.draw(self)
-                next_frame = (int(now * 5) + 1) / 5
-            readers = [0, self.socket] if self.socket else [0]
-            ready, _, _ = select.select(readers, [], [], max(0, next_frame - time.monotonic()))
-            if self.socket in ready:
-                try:
-                    data = self.socket.recv(65536)
-                    if not data:
-                        self.disconnect()
-                    else:
-                        self.buffer.extend(data)
-                        if len(self.buffer) > 4 * 1024 * 1024 + 65536:
-                            raise ConnectionError("Sonora IPC")
-                        while b"\n" in self.buffer:
-                            line, _, self.buffer = self.buffer.partition(b"\n")
-                            self.receive(*json.loads(line))
-                        next_frame = 0
-                except (OSError, ValueError, KeyError, TypeError, IndexError):
-                    self.disconnect()
-            if 0 not in ready and ready:
-                continue
-            try:
-                key = screen.get_wch()
-                key = self.mouse() if key == curses.KEY_MOUSE else KEYS.get(key, key)
-            except curses.error:
-                continue
-            if key == "q" and not self.mode:
-                if os.getenv("PINFETCH_GHOSTTY") == "1" and os.getenv("TMUX_PANE"):
-                    subprocess.run(["tmux", "display-message", "-d", "3500",
-                                    "Buka panel Sonora lagi dengan Ctrl+b lalu Shift+s"],
-                                   stderr=subprocess.DEVNULL)
-                return
-            self.handle(key)
-            next_frame = 0
+            self.position = self.playback
+            if self.status == "Playing":
+                self.position += int((now - self.stamp) * 1_000_000)
+            self.position = max(0, self.position)
+            self.view.draw(self, now)
+            if self.width and not (self.view.wave_region and self.status == "Playing"):
+                self.sample(0)
+            deadline = self.view.next_redraw(self, now)
+            if self.notice:
+                deadline = min(deadline, self.notice_until)
+            if not self.socket:
+                deadline = min(deadline, self.reconnect_at)
+            readers = [0, resize, self.socket] if self.socket else [0, resize]
+            delay = None if deadline == float("inf") else max(0, deadline - time.monotonic())
+            ready, _, _ = select.select(readers, [], [], 0 if buffered else delay)
+            if buffered and 0 not in ready:
+                ready.append(0)
 
     def close(self):
         self.disconnect()

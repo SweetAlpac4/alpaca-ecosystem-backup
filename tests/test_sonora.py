@@ -131,7 +131,29 @@ class LocalFiles(unittest.TestCase):
             schedule.assert_called_once_with(1200, daemon.loop.quit)
 
 
-class SpectrumFrames(unittest.TestCase):
+class RenderFrames(unittest.TestCase):
+    def test_lyrics_change_without_a_full_repaint(self):
+        import curses
+        from types import SimpleNamespace
+        from bench_panels import Screen
+        import sonora_ui
+        with patch.multiple(curses, create=True, has_colors=lambda: False), \
+                patch.dict("os.environ", SONORA_REDUCED_MOTION="1"):
+            live = sonora_ui.View(Screen())
+            ref = sonora_ui.View(Screen())
+            app = SimpleNamespace(online=True, mode=None, jobs={}, status_note="",
+                                  wave_view=False, status="Playing", notice="", line_index=0,
+                                  lyric_note="Memuat lirik", starts=[0, 3500, 7200],
+                                  lines=["first lyrics", "new line with a longer title", "third line"],
+                                  meta={"xesam:title": "Song", "mpris:length": 10_000_000})
+            for position in (0, 3_499_999, 3_500_000, 7_200_000, 1_000_000):
+                app.position = position
+                live.draw(app, position / 1_000_000)
+                ref.layout_key = None
+                ref.draw(app, position / 1_000_000)
+                self.assertEqual(live.screen.cells, ref.screen.cells)
+
+
     def test_intermediate_frames_match_full_curses_repaint(self):
         import curses
         from types import SimpleNamespace
@@ -148,13 +170,13 @@ class SpectrumFrames(unittest.TestCase):
                     view.screen.getmaxyx = lambda: (h, w)
                 for tick in range(100):
                     levels = [] if tick in (0, 23, 24) else [((i+tick) % 12)/12 for i in range(30)]
-                    app = SimpleNamespace(online=True, mode=None, jobs={}, wave_view=True, levels=levels,
+                    app = SimpleNamespace(online=True, mode=None, jobs={}, status_note="", wave_view=True, levels=levels,
                                           sample=lambda n: levels[:n], status="Playing", position=tick*50000,
                                           notice="Notice" if tick == 54 else "",
                                           meta={"xesam:title": "One" if tick < 51 else "Two",
                                                 "xesam:artist": ["Radiohead"], "mpris:length": 6000000})
                     live.draw(app)
-                    ref.wave_key = None
+                    ref.layout_key = None
                     ref.draw(app)
                     self.assertEqual(live.screen.cells, ref.screen.cells)
                     self.assertEqual(live.hits, ref.hits)
