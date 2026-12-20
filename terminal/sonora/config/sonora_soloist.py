@@ -13,6 +13,7 @@ gi.require_version("Soup", "3.0")
 from gi.repository import Gio, GLib, Soup
 
 import sonora
+from sonora_ipc import config_value
 
 FLATPAK = Path.home() / ".var/app" / sonora.APP_ID
 ROOT = FLATPAK / "data/sonora"
@@ -37,6 +38,20 @@ def private(path, create=True):
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
         raise RuntimeError("Direktori Soloist harus privat (0700)")
     return path
+
+
+def audio_cache(root):
+    """Resolve the Soloist-supported cache limit and optional private location."""
+    size = os.getenv("SONORA_AUDIO_CACHE_MB") or config_value("audio-cache-mb")
+    if size and size not in ("100", "128", "256", "512"):
+        raise RuntimeError("Cache audio Soloist menerima 100, 128, 256 atau 512 MB")
+    location = os.getenv("SONORA_AUDIO_CACHE_DIR") or config_value("audio-cache-dir", 4096)
+    if not location:
+        return root / "audio", size or "512"
+    folder = Path(location).expanduser()
+    if not folder.is_absolute():
+        raise RuntimeError("Direktori cache audio harus berupa jalur absolut")
+    return private(folder), size or "512"
 
 
 def owns_listener(pid, port):
@@ -126,12 +141,13 @@ class Player:
             for image in self.cache.glob("*.cover"):
                 if image.stem.isalnum():
                     image.unlink(missing_ok=True)
+            cache_path, cache_size = audio_cache(self.cache)
             env = dict(os.environ, PIPEWIRE_REMOTE="sonora-soloist-uses-pulseaudio")
             for key in ("DISPLAY", "WAYLAND_DISPLAY", "SOLOIST_API_KEY"):
                 env.pop(key, None)
             self.process = subprocess.Popen(
                 ["/usr/bin/setpriv", "--pdeathsig", "TERM", str(exe), "--data-dir", str(data),
-                 "--cache-dir", str(self.cache/"audio"), "--cache-size", "512",
+                 "--cache-dir", str(cache_path), "--cache-size", cache_size,
                  "--device-name", DEVICE, "--ws", "127.0.0.1:0"],
                 start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, env=env)

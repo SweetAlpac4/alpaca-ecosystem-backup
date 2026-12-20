@@ -150,6 +150,20 @@ class Soloist(unittest.TestCase):
             self.assertTrue(solo.owns_listener(os.getpid(), port))
             self.assertFalse(solo.owns_listener(os.getppid(), port))
 
+    def test_audio_cache_size_and_private_location(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp,
+                SONORA_AUDIO_CACHE_MB="", SONORA_AUDIO_CACHE_DIR=""):
+            root = Path(tmp)
+            self.assertEqual(solo.audio_cache(root), (root / "audio", "512"))
+            with patch.dict(os.environ, SONORA_AUDIO_CACHE_MB="64"):
+                with self.assertRaisesRegex(RuntimeError, "100"):
+                    solo.audio_cache(root)
+            with patch.dict(os.environ, SONORA_AUDIO_CACHE_MB="128",
+                            SONORA_AUDIO_CACHE_DIR=str(root / "audio-custom")):
+                folder, size = solo.audio_cache(root)
+                self.assertEqual((folder.name, size), ("audio-custom", "128"))
+                self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+
     def test_profile_protection(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
