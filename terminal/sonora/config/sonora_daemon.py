@@ -11,7 +11,7 @@ import time
 
 from gi.repository import Gio, GLib, GLibUnix
 import sonora
-from sonora_ipc import NOT_RUNNING, encode
+from sonora_ipc import NOT_RUNNING, encode, performance_profile
 from sonora_wave import Wave
 
 BUS_NAME = "org.mpris.MediaPlayer2.sonora"
@@ -97,6 +97,7 @@ class Daemon:
         self.jobs = {}
         self.pool = ThreadPoolExecutor(max_workers=4)
         self.wave = Wave()
+        self.wave_interval = performance_profile()[0]
         self.wave_timer = self.shutdown_timer = self.refresh_timer = self.lyric_timer = 0
         self.track = self.lyrics = self.snapshot = None
         self.playing = False
@@ -322,7 +323,7 @@ class Daemon:
 
     def start_wave(self):
         if not self.wave_timer and self.playing and any(c.width for c in self.clients):
-            self.wave_timer = GLib.timeout_add(50, self.spectrum)
+            self.wave_timer = GLib.timeout_add(self.wave_interval, self.spectrum)
 
     def spectrum(self):
         widths = {c.width for c in self.clients if c.width}

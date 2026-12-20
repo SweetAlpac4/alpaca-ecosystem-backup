@@ -331,7 +331,7 @@ class Tabby:
             self.pairs[pair] = curses.color_pair(index)
         return self.pairs[pair]
 
-    def draw(self, screen, top, left, width, rows, status=None, *, rainy=False, incremental=False):
+    def draw(self, screen, top, left, width, rows, status=None, *, rainy=False, incremental=False, tick=None):
         if rows < 5 or not curses.has_colors() or curses.COLORS < 8:
             face = (r" /\_/\  z", "( -.- )", " (u u)")
             if rainy:
@@ -341,7 +341,10 @@ class Tabby:
             for i, line in enumerate(face):
                 screen.addstr(top + (rows - 3) // 2 + i, left + (width - 9) // 2, line)
             return
-        tick = int(time.monotonic() * 5) if self.animate else 0
+        if not self.animate:
+            tick = 0
+        elif tick is None:
+            tick = int(time.monotonic() * 5)
         pixels = scene(width, rows, tick, status, rainy=rainy)
         self.draw_pixels(screen, top, left, pixels, self.previous if incremental else None)
         self.previous = pixels if status is None else None

@@ -21,6 +21,19 @@ class Pixels:
 
 
 class SonoraTests(unittest.TestCase):
+    def test_auto_performance_reads_battery_once(self):
+        import tempfile
+        from sonora_ipc import PERFORMANCE, performance_profile
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", SONORA_PERFORMANCE="auto"):
+            supply = Path(tmp) / "BAT0"
+            supply.mkdir()
+            (supply / "type").write_text("Battery")
+            state = supply / "status"
+            state.write_text("Discharging")
+            self.assertEqual(performance_profile(supply.parent), PERFORMANCE["eco"])
+            state.write_text("Charging")
+            self.assertEqual(performance_profile(supply.parent), PERFORMANCE["balanced"])
+
     def test_pixel_equivalence(self):
         cat = sonora_nap.Tabby()
         cat.style = lambda a, b: (a, b)

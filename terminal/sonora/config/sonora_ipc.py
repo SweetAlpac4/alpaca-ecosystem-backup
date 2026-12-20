@@ -22,6 +22,24 @@ def config_value(name, limit=64):
         return ""
 
 
+# Spectrum interval in milliseconds, then playing and resting mascot Hz.
+PERFORMANCE = {"eco": (100, 2.5, 1.25), "balanced": (50, 5, 2.5),
+               "performance": (40, 8, 5)}
+
+
+def performance_profile(power_supply=Path("/sys/class/power_supply")):
+    name = (os.getenv("SONORA_PERFORMANCE") or config_value("performance")).lower()
+    if name == "auto":
+        try:
+            batteries = [device for device in power_supply.iterdir()
+                         if (device / "type").read_text().strip() == "Battery"]
+            name = "eco" if any((device / "status").read_text().strip() == "Discharging"
+                                for device in batteries) else "balanced"
+        except OSError:
+            name = "balanced"
+    return PERFORMANCE.get(name, PERFORMANCE["balanced"])
+
+
 def encode(*message):
     return (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
 

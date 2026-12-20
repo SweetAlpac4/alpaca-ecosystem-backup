@@ -11,7 +11,7 @@ from urllib.parse import unquote, urlsplit
 
 from wcwidth import wcwidth, wcswidth
 
-from sonora_ipc import NOT_RUNNING
+from sonora_ipc import NOT_RUNNING, performance_profile
 from sonora_nap import TAPE, Tabby
 
 try:
@@ -117,7 +117,7 @@ class View:
         self.cover = Cover()
         self.tabby = Tabby()
         self.layout_key = None
-        self.mascot_rate = 5
+        _, self.active_rate, self.rest_rate = performance_profile()
         self.mascot_tick = None
         self.progress_region = self.lyric_region = self.wave_region = None
         self.progress_key = self.lyric_key = self.wave_key = None
@@ -191,7 +191,8 @@ class View:
     def next_redraw(self, app, now):
         deadline = float("inf")
         if self.mascot_active(app):
-            deadline = (int(now * self.mascot_rate) + 1) / self.mascot_rate
+            rate = self.active_rate if app.status == "Playing" else self.rest_rate
+            deadline = (int(now * rate) + 1) / rate
         if app.status == "Playing" and self.progress_region:
             # The visible timestamp and the filled progress cells change at
             # different boundaries, even on a track with no known duration.
@@ -222,17 +223,19 @@ class View:
         notice = "Mengirim pilihan ke Sonora…" if "play" in app.jobs else app.notice
         layout = (self.height, cols, app.online, app.status, app.status_note, app.wave_view,
                   app.meta, notice)
-        tick = int(now * self.mascot_rate)
+        rate = self.active_rate if app.status == "Playing" else self.rest_rate
+        tick = int(now * rate)
         if not app.mode and layout == self.layout_key:
             dirty = False
-            if tick != self.mascot_tick and self.mascot_active(app):
+            mascot_dirty = tick != self.mascot_tick and self.mascot_active(app)
+            self.mascot_tick = tick
+            if mascot_dirty:
                 if app.online:
                     self.clear_rows(0, self.mascot_rows())
                     self.heading(app, interactive=False)
                 else:
                     self.offline(self.offline_top, app.status_note, incremental=True)
                 dirty = True
-            self.mascot_tick = tick
             if self.progress_region:
                 dirty = self.render_progress(app) or dirty
             if self.lyric_region:
@@ -283,7 +286,7 @@ class View:
         if mascot_rows:
             width = min(self.width, 41)
             self.tabby.draw(self.screen, 0, self.left + (self.width - width) // 2,
-                            width, mascot_rows, app.status, rainy=rainy)
+                            width, mascot_rows, app.status, rainy=rainy, tick=self.mascot_tick)
         elif app.online:
             face = " (=^o^=) ♪ " if app.status == "Playing" else " (=-.-=) "
             self.center(divider, " (=T.T=) " if rainy else face, self.violet if rainy else self.rose)
@@ -323,7 +326,7 @@ class View:
         rows = min(18, end - top - int(self.height >= 16))
         width = min(41, self.width)
         self.tabby.draw(self.screen, top + (end - top - rows) // 2,
-                        self.left + (self.width - width) // 2, width, rows, incremental=incremental)
+                        self.left + (self.width - width) // 2, width, rows, incremental=incremental, tick=self.mascot_tick)
         if incremental:
             return
         if show_note:
