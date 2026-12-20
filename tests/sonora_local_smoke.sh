@@ -8,7 +8,7 @@ done
 work=$(mktemp -d /tmp/sonora-smoke.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 ./restore.py --home "$work" --only sonora >/dev/null
-export HOME=$work XDG_RUNTIME_DIR=$work/run
+export HOME=$work XDG_RUNTIME_DIR=$work/run GIO_USE_VFS=local
 export SONORA_MEMORY_SCRIPT="$PWD/tests/sonora_local_memory.py"
 unset DISPLAY WAYLAND_DISPLAY TMUX TMUX_PANE XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME \
       PULSE_SERVER PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR PULSE_RUNTIME_PATH
