@@ -235,6 +235,24 @@ class Soloist(unittest.TestCase):
             self.assertEqual(catalog.cached_lyrics(TRACK)["lines"], [dict(text="Test", start_ms=1240)])
             self.assertEqual(path.read_bytes(), before)
 
+    def test_desktop_spacing_ignores_an_oversized_cache_record(self):
+        from contextlib import closing
+        from sonora import APP_ID, _cached_lines
+        track_id = "A" * 22
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, HOME=tmp):
+            path = Path(tmp) / ".var/app" / APP_ID / "cache/sonora/cache.sqlite"
+            path.parent.mkdir(parents=True)
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("CREATE TABLE lyrics (key TEXT, value TEXT)")
+                hit = dict(lyrics=dict(Synced=dict(lines=[dict(text="One line")])))
+                key = f"spotify:{track_id}:lyrics"
+                db.execute("INSERT INTO lyrics VALUES (?, ?)", (key, json.dumps(dict(hits=[hit]))))
+                db.commit()
+                self.assertEqual(list(_cached_lines(track_id)), ["One line"])
+                db.execute("UPDATE lyrics SET value=?", (json.dumps(dict(hits=[hit], ignored="x" * (1 << 20))),))
+                db.commit()
+                self.assertEqual(list(_cached_lines(track_id)), [])
+
     def test_keep_playing_cli(self):
         import curses
         with patch.object(sys, "path", sys.path.copy()), patch.object(curses, "wrapper"), \
