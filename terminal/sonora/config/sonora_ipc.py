@@ -12,6 +12,16 @@ import time
 NOT_RUNNING = "Sonora belum berjalan"
 
 
+def config_value(name, limit=64):
+    root = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config") / "alpaca-sonora"
+    try:
+        with (root / name).open(encoding="utf-8") as source:
+            value = source.read(limit + 1)
+        return value.strip() if len(value) <= limit else ""
+    except (OSError, UnicodeError):
+        return ""
+
+
 def encode(*message):
     return (json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
 

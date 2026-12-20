@@ -1,0 +1,9 @@
+[package]
+name = "sonora-wave"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+pipewire = "0.9.2"
+rustfft = "6.4"

@@ -52,6 +52,24 @@ class SonoraTests(unittest.TestCase):
             wave._spectrum({26}, 2)
             self.assertEqual(list(wave._bands), [26])
 
+    def test_native_band_smoothing_matches_numpy(self):
+        from sonora_wave import NativeWave
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("NumPy unavailable")
+        wave = Wave()
+        self.addCleanup(wave.close)
+        native = NativeWave("unused")
+        pcm = np.rint(8192 * np.sin(np.arange(2048) * .17)).astype("<i2")
+        for now, gain in ((1, 1), (1.05, 2), (1.1, 0), (1.2, 1)):
+            wave._pending = bytearray(np.stack([gain * pcm, -gain * pcm], axis=1).tobytes())
+            legacy = wave._spectrum({14, 26}, now)
+            for width, levels in legacy.items():
+                np.testing.assert_allclose(native.levels(width, wave._cumulative, min(.2, now-native.stamp)),
+                                           levels, atol=1e-10)
+            native.stamp = now
+
     def test_stream_switch_reaps_reader_and_discards_old_pcm(self):
         wave = Wave()
         self.addCleanup(wave.close)
