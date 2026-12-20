@@ -108,6 +108,10 @@ class Daemon:
         self.track = self.lyrics = self.snapshot = None
         self.lyric_cache = OrderedDict()
         self.prefetch_lyrics = config_value("lyrics-prefetch").lower() == "on"
+        self.listening = None
+        if config_value("listening-stats") == "on":
+            from sonora_stats import Listening
+            self.listening = Listening()
         self.playing = False
         self.bus = self.backend = self.controls = None
         self.last_retry = -60.0
@@ -487,6 +491,20 @@ class Daemon:
             self.bus.signal_subscribe(sender, interface, member, path, arg,
                                       Gio.DBusSignalFlags.NONE, self.changed)
 
+    def record_listening(self, track=None):
+        if not self.listening:
+            return
+        from sqlite3 import Error as DatabaseError
+        if self.backend:
+            source = "spotify" if getattr(self.backend, "spotify", False) else "local"
+        else:
+            source = "desktop"
+        try:
+            self.listening.update(source, track, self.playing and bool(track), time.monotonic())
+        except (DatabaseError, OSError):
+            self.listening = None
+            self.broadcast("notice", "Statistik lokal gagal disimpan")
+
     def refresh(self):
         if not self.bus or self.bus.is_closed():
             self.connect_bus()
@@ -512,6 +530,8 @@ class Daemon:
         meta = data.get("Metadata", {})
         track = (meta.get("mpris:trackid"), meta.get("xesam:title"), meta.get("xesam:url") or "")
         self.playing = data.get("PlaybackStatus") == "Playing"
+        if self.listening:
+            self.record_listening(track[0] or track[-1])
         self.start_wave()
         snapshot = ("status", state is not None, note, data.get("PlaybackStatus", ""),
                     data.get("Position", 0), meta, time.monotonic())
@@ -535,6 +555,7 @@ class Daemon:
         try:
             self.loop.run()
         finally:
+            self.record_listening()
             self.clear_sleep()
             for client in self.clients.copy():
                 client.close()

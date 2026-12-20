@@ -409,6 +409,7 @@ if __name__ == "__main__":
         source.add_argument("--desktop", action="store_true", help="Ikuti desktop, buka dengan tombol o")
         source.add_argument("--remote", choices=("status", *REMOTE), metavar="PERINTAH",
                             help="Kendalikan sesi aktif: status, play, pause, toggle, next, previous, stop")
+        source.add_argument("--listening-stats", action="store_true", help="Baca statistik lokal dalam JSON")
         source.add_argument("--sleep", type=int, metavar="DETIK", help="Jeda sesi sesudah DETIK. 0 membatalkan.")
         source.add_argument("--catalog-login", action="store_true", help="Izin baca katalog dengan PKCE")
         parser.add_argument("--jukebox", action="store_true", help="Pakai callback PKCE Alpi’s Jukebox")
@@ -420,6 +421,14 @@ if __name__ == "__main__":
             parser.error("--headless memerlukan --local")
         if opts.jukebox and not opts.catalog_login:
             parser.error("--jukebox memerlukan --catalog-login")
+        if opts.listening_stats:
+            from sqlite3 import Error as DatabaseError
+            from sonora_stats import totals
+            try:
+                print(json.dumps(totals(), ensure_ascii=False))
+            except (DatabaseError, OSError) as exc:
+                parser.exit(1, f"Gagal membaca statistik Sonora: {exc}\n")
+            raise SystemExit
         if opts.remote or opts.sleep is not None:
             if opts.keep_playing:
                 parser.error("--remote dan --sleep tidak menerima --keep-playing")

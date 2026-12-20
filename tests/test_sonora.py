@@ -98,6 +98,19 @@ class SonoraTests(unittest.TestCase):
         self.assertFalse(wave._bands)
         self.assertEqual(wave._retry_at, 2.1)
 
+    def test_listening_totals_only_count_one_start_across_pause(self):
+        import tempfile
+        from sonora_stats import Listening, totals
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", XDG_DATA_HOME=tmp):
+            listen = Listening()
+            listen.update("local", "/track/a", True, 1)
+            listen.update("local", "/track/a", False, 4)
+            listen.update("local", "/track/a", True, 25)
+            listen.update("local", "/track/b", True, 27)
+            listen.update("local", None, False, 28)
+            result, = totals()
+            self.assertEqual((result["source"], result["seconds"], result["starts"]), ("local", 6, 2))
+
     def test_selected_link_reaches_player(self):
         try:
             import sonora_daemon as daemon
