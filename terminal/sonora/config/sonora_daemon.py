@@ -1,4 +1,5 @@
 """Single MPRIS, lyrics and PipeWire owner for all of this user's panels."""
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -11,12 +12,14 @@ import time
 
 from gi.repository import Gio, GLib, GLibUnix
 import sonora
-from sonora_ipc import NOT_RUNNING, encode, performance_profile
+from sonora_ipc import NOT_RUNNING, config_value, encode, performance_profile
 from sonora_wave import Wave
 
 BUS_NAME = "org.mpris.MediaPlayer2.sonora"
 OBJECT = "/org/mpris/MediaPlayer2"
 READ = GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR
+LYRIC_ENTRIES = 16
+LYRIC_BYTES = 1 << 20
 
 
 class Client:
@@ -27,6 +30,7 @@ class Client:
         self.pending = bytearray()
         self.writer = 0
         self.width = 0
+        self.wants_lyrics = True
         self.reader = GLibUnix.fd_add_full(0, sock.fileno(), READ, self.receive, None)
 
     def send(self, *message):
@@ -85,6 +89,7 @@ class Client:
         self.daemon.clients.discard(self)
         for job in ("choices", "play"):
             self.daemon.cancel((self, job))
+        self.daemon.sync_lyrics()
         if not self.daemon.clients:
             self.daemon.idle_shutdown()
 
@@ -100,6 +105,8 @@ class Daemon:
         self.wave_interval = performance_profile()[0]
         self.wave_timer = self.shutdown_timer = self.refresh_timer = self.lyric_timer = 0
         self.track = self.lyrics = self.snapshot = None
+        self.lyric_cache = OrderedDict()
+        self.prefetch_lyrics = config_value("lyrics-prefetch").lower() == "on"
         self.playing = False
         self.bus = self.backend = self.controls = None
         self.last_retry = -60.0
@@ -130,8 +137,8 @@ class Daemon:
         client.send(*self.snapshot)
         if self.lyrics:
             client.send(*self.lyrics)
-        elif self.backend and self.track and self.track[-1] and not self.lyric_timer and (None, "lyrics") not in self.jobs:
-            self.load_lyrics()
+        else:
+            self.sync_lyrics()
         return True
 
     def broadcast(self, *message):
@@ -206,6 +213,9 @@ class Daemon:
                 self.controls = None
             self.backend.close()
             self.backend = None
+            self.cancel_lyrics()
+            self.track = self.lyrics = None
+            self.lyric_cache.clear()
             self.wave.stop()
             self.wave.local = False
             self.wave.spotify_pid = None
@@ -226,6 +236,11 @@ class Daemon:
                         client.send("notice", "Permintaan antrean dikirim")
             except RuntimeError:
                 client.send("notice", "Soloist belum aktif")
+        elif name == "lyrics" and len(args) == 1 and type(args[0]) is bool:
+            client.wants_lyrics = args[0]
+            if client.wants_lyrics and self.lyrics:
+                client.send(*self.lyrics)
+            self.sync_lyrics()
         elif name == "wave":
             client.width = max(0, min(1024, int(args[0])))
             self.start_wave()
@@ -294,8 +309,9 @@ class Daemon:
             error = str(exc) if isinstance(exc, RuntimeError) else "Gagal membaca data Sonora"
             if name == "lyrics":
                 self.lyrics = ("lyrics", {}, True)
-                self.broadcast(*self.lyrics)
-                self.lyric_timer = GLib.timeout_add(15000, self.load_lyrics)
+                self.publish_lyrics()
+                if self.lyrics_requested():
+                    self.lyric_timer = GLib.timeout_add(15000, self.load_lyrics)
             else:
                 client.send(name, sequence, error, None)
             return
@@ -304,8 +320,10 @@ class Daemon:
                     for row in result.get("lines", [])]
             state = result.get("state")
             self.lyrics = ("lyrics", {"state": state, "lines": rows}, False)
-            self.broadcast(*self.lyrics)
-            if not rows and state in ("idle", "loading", "failed"):
+            if result.get("cacheable") and getattr(self.backend, "spotify", False):
+                self.cache_lyrics(self.track[-1], rows)
+            self.publish_lyrics()
+            if not rows and state in ("idle", "loading", "failed") and self.lyrics_requested():
                 self.lyric_timer = GLib.timeout_add(2000 if state == "loading" else 10000,
                                                     self.load_lyrics)
         elif name == "choices":
@@ -314,12 +332,56 @@ class Daemon:
             client.send(name, sequence, "", None)
             self.changed()
 
+    def lyrics_requested(self):
+        return bool(self.clients) and (
+            self.prefetch_lyrics or any(client.wants_lyrics for client in self.clients))
+
+    def publish_lyrics(self):
+        for client in self.clients.copy():
+            if client.wants_lyrics:
+                client.send(*self.lyrics)
+
+    def cancel_lyrics(self):
+        self.cancel((None, "lyrics"))
+        if self.lyric_timer:
+            GLib.source_remove(self.lyric_timer)
+            self.lyric_timer = 0
+
+    def sync_lyrics(self):
+        if not self.lyrics_requested():
+            self.cancel_lyrics()
+        elif (self.snapshot and self.snapshot[5] and not self.lyric_timer
+              and (None, "lyrics") not in self.jobs
+              and (not self.lyrics or self.lyrics[2]
+                   or self.lyrics[1].get("state") in ("idle", "loading", "failed"))):
+            self.lyric_timer = GLib.timeout_add(350, self.load_lyrics)
+
+    def cache_lyrics(self, link, rows):
+        size = len(encode(*self.lyrics))
+        if size > LYRIC_BYTES:
+            return
+        self.lyric_cache.pop(link, None)
+        self.lyric_cache[link] = self.lyrics, size, time.monotonic() + (3600 if rows else 300)
+        total = sum(item[1] for item in self.lyric_cache.values())
+        while len(self.lyric_cache) > LYRIC_ENTRIES or total > LYRIC_BYTES:
+            _, (_, length, _) = self.lyric_cache.popitem(last=False)
+            total -= length
+
     def load_lyrics(self):
         self.lyric_timer = 0
-        if self.backend and not self.clients:
-            return
+        if not self.lyrics_requested():
+            return False
+        link = self.track[-1]
+        if getattr(self.backend, "spotify", False):
+            cached = self.lyric_cache.pop(link, None)
+            if cached and time.monotonic() < cached[2]:
+                self.lyric_cache[link] = cached
+                self.lyrics = cached[0]
+                self.publish_lyrics()
+                return False
         lyrics = self.backend.lyrics if self.backend else sonora.lyrics
-        self.submit((None, "lyrics"), None, lyrics, self.track[-1])
+        self.submit((None, "lyrics"), None, lyrics, link)
+        return False
 
     def start_wave(self):
         if not self.wave_timer and self.playing and any(c.width for c in self.clients):
@@ -392,10 +454,8 @@ class Daemon:
                 self.wave.stream_changed()
             self.track = track
             self.lyrics = None
-            self.cancel((None, "lyrics"))
-            if self.lyric_timer:
-                GLib.source_remove(self.lyric_timer)
-            self.lyric_timer = GLib.timeout_add(350, self.load_lyrics) if meta else 0
+            self.cancel_lyrics()
+            self.sync_lyrics()
         # Signals trigger immediate updates. This timer corrects position drift
         # and recovers from players that omit PropertiesChanged or Seeked.
         self.refresh_timer = 0

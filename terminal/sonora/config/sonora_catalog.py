@@ -134,6 +134,8 @@ def independent_lyrics(meta, link, cancelled=None):
                 if reply.status in (429, 503):
                     delay = reply.getheader("Retry-After", "")
                     _retry_after = time.monotonic() + (max(60, int(delay)) if delay.isdecimal() else 300)
+                if reply.status == 404:
+                    return dict(empty, cacheable=True)
                 if reply.status != 200 or reply.headers.get_content_type() != "application/json":
                     return empty
                 data = reply.read((512 << 10)+1)

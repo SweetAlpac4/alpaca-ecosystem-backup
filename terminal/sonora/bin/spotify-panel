@@ -51,6 +51,7 @@ class Panel:
         self.starts = []
         self.line_index = 0
         self.lyric_note = ""
+        self.wants_lyrics = False
         self.reconnect_at = 0
 
     def notify(self, message):
@@ -64,6 +65,7 @@ class Panel:
         self.reconnect_at = time.monotonic() + .25
         self.width = 0
         self.levels = []
+        self.wants_lyrics = False
         self.online = False
         self.status = ""
         self.status_note = NOT_RUNNING
@@ -301,6 +303,7 @@ class Panel:
                 try:
                     self.socket = connect()
                     self.buffer = bytearray()
+                    self.send("lyrics", False)
                     if local_dir:
                         self.send("local", local_dir, keep_playing)
                     elif spotify:
@@ -318,6 +321,10 @@ class Panel:
                 self.position += int((now - self.stamp) * 1_000_000)
             self.position = max(0, self.position)
             self.view.draw(self, now)
+            lyrics = self.view.lyric_region is not None
+            if self.wants_lyrics != lyrics:
+                self.wants_lyrics = lyrics
+                self.send("lyrics", lyrics)
             if self.width and not (self.view.wave_region and self.status == "Playing"):
                 self.sample(0)
             deadline = self.view.next_redraw(self, now)

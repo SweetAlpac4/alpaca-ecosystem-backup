@@ -272,6 +272,41 @@ class Catalog(unittest.TestCase):
 
 
 class Lifecycle(unittest.TestCase):
+    def test_lyrics_follow_last_interested_client(self):
+        from sonora_daemon import Daemon
+        daemon = Daemon.__new__(Daemon)
+        client = Mock(wants_lyrics=False)
+        daemon.clients = {client}
+        daemon.snapshot = ("status", True, "", "Playing", 0, {"xesam:title": "test"})
+        daemon.jobs = {}
+        daemon.prefetch_lyrics = False
+        daemon.lyrics = None
+        daemon.lyric_timer = 0
+        with patch("sonora_daemon.GLib.timeout_add", return_value=3) as timer, \
+                patch("sonora_daemon.GLib.source_remove") as remove:
+            daemon.sync_lyrics()
+            timer.assert_not_called()
+            daemon.command(client, "lyrics", True)
+            daemon.command(client, "lyrics", True)
+            timer.assert_called_once_with(350, daemon.load_lyrics)
+            daemon.command(client, "lyrics", False)
+            remove.assert_called_once_with(3)
+
+    def test_lyrics_cache_is_bounded_and_negative_entries_expire_first(self):
+        from collections import OrderedDict
+        from sonora_daemon import Daemon, LYRIC_ENTRIES
+        daemon = Daemon.__new__(Daemon)
+        daemon.lyric_cache = OrderedDict()
+        daemon.lyrics = ("lyrics", {"lines": []}, False)
+        with patch("sonora_daemon.time.monotonic", return_value=100):
+            for key in range(LYRIC_ENTRIES + 1):
+                daemon.cache_lyrics(str(key), [])
+            daemon.cache_lyrics("positive", ["line"])
+        self.assertEqual(len(daemon.lyric_cache), LYRIC_ENTRIES)
+        self.assertNotIn("0", daemon.lyric_cache)
+        self.assertEqual(daemon.lyric_cache["2"][2], 400)
+        self.assertEqual(daemon.lyric_cache["positive"][2], 3700)
+
     def test_close_releases_websocket_handlers_and_aborts_session(self):
         from gi.repository import Soup
         player = solo.Player.__new__(solo.Player)

@@ -287,7 +287,7 @@ class Player:
         if self.shared:
             cached = cached_lyrics(link)
             if cached["lines"]:
-                return cached
+                return dict(cached, cacheable=True)
         return independent_lyrics(dict(self.meta), link, cancelled)
 
     def choices(self, mode, query, cancelled=None):
