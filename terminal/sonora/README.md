@@ -43,6 +43,13 @@ Tekan **`p`**, pilih playlist dengan `↑` atau `↓`, lalu tekan **`S` untuk ac
 
 Di pemutar, klik nama mode atau gunakan tombol berikut. Sorotan merah muda menunjukkan mode yang aktif. Acak bisa dipakai bersama ulang satu atau ulang semua.
 
+<p align="center">
+  <img src="../../docs/previews/sonora-playlist.png" width="340" alt="Daftar playlist dengan pilihan 0 Putar urut, S Putar acak dan i Isi playlist">
+  <img src="../../docs/previews/sonora-modes.png" width="340" alt="Pemutar dengan mode acak dan ulang satu aktif di bawah spektrum">
+</p>
+
+*Pratinjau panel tmux 47 × 28 di Ghostty dengan data dan spektrum contoh.*
+
 | Tombol | Saat lagu diputar atau dijeda |
 | --- | --- |
 | `S` (Shift+s) | Aktifkan atau matikan acak pada antrean aktif. |
