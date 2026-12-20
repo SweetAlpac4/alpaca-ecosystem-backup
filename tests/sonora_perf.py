@@ -8,9 +8,12 @@ from contextlib import ExitStack
 import json
 import math
 import os
+import select
+import shutil
 import signal
 from pathlib import Path
 from statistics import median
+import sys
 import subprocess
 import tempfile
 import time
@@ -18,6 +21,8 @@ import wave
 
 TICKS = os.sysconf("SC_CLK_TCK")
 REPO = Path(__file__).resolve().parents[1]
+INFRASTRUCTURE = {"tmux", "ghostty", "Xvfb"}
+RESULT_PREFIX = "SONORA_BENCHMARK_RESULT="
 
 
 def command(args, **kwargs):
@@ -41,7 +46,7 @@ def counters(path):
 
 def sample(runtime):
     result = {}
-    expected = {"spotify-panel", "sonora_daemon.py", "pw-record", "sonora-wave", "tmux"}
+    expected = {"spotify-panel", "sonora_daemon.py", "pw-record", "sonora-wave"} | INFRASTRUCTURE
     marker = os.fsencode("XDG_RUNTIME_DIR=" + str(runtime))
     for proc in Path("/proc").glob("[0-9]*"):
         try:
@@ -91,7 +96,7 @@ def observe(runtime, seconds, action=None, stream=None):
         grouped = defaultdict(lambda: defaultdict(int))
         for pid, row in current.items():
             group = row["component"]
-            scopes = (group,) if group == "tmux" else (group, "app")
+            scopes = (group,) if group in INFRASTRUCTURE else (group, "app")
             for scope in scopes:
                 for key, value in row.items():
                     if key == "component":
@@ -163,7 +168,11 @@ def run(args, root):
                 "XDG_DATA_HOME", "XDG_CACHE_HOME", "PULSE_SERVER", "PIPEWIRE_REMOTE",
                 "PIPEWIRE_RUNTIME_DIR", "PULSE_RUNTIME_PATH", "PINFETCH_GHOSTTY"):
         env.pop(key, None)
-    subprocess.run([args.repo / "restore.py", "--home", root, "--only", "sonora"],
+    modules = ["pinfetch", "sonora"] if args.ghostty else ["sonora"]
+    if args.ghostty:
+        env["PINFETCH_GHOSTTY"] = "1"
+        shutil.copyfile(args.repo / "terminal/sonora/desktop/alpacasonora.png", music / "cover.png")
+    subprocess.run([args.repo / "restore.py", "--home", root, "--only", *modules],
                    check=True, stdout=subprocess.DEVNULL)
     panel = str(root / ".local/bin/spotify-panel")
     mux = ["tmux", "-S", str(runtime / "tmux"), "-f", "/dev/null"]
@@ -221,6 +230,31 @@ def run(args, root):
         time.sleep(.5)
         tmux("new-session", "-d", "-x", "47", "-y", "28", "sleep", "infinity")
         tmux("set-option", "-w", "remain-on-exit", "on")
+        if args.ghostty:
+            tmux("set-option", "-w", "window-size", "manual")
+            tmux("resize-window", "-x", "47", "-y", "28")
+            tmux("set-option", "allow-passthrough", "on")
+            log = stack.enter_context((root / "renderer.log").open("w"))
+            x11 = subprocess.Popen(["Xvfb", "-displayfd", "1", "-screen", "0", "1024x768x24",
+                                    "-nolisten", "tcp"], env=env, stdout=subprocess.PIPE,
+                                   stderr=log, text=True)
+            stack.callback(stop, x11)
+            if not select.select([x11.stdout], [], [], 8)[0]:
+                raise RuntimeError("Xvfb did not create a display")
+            with x11.stdout:
+                display = x11.stdout.readline().strip()
+            if not display.isdecimal():
+                raise RuntimeError("Xvfb did not report a display number")
+            desktop_env = dict(env, DISPLAY=":" + display, GDK_BACKEND="x11",
+                               LIBGL_ALWAYS_SOFTWARE="1", NO_AT_BRIDGE="1")
+            start = time.monotonic()
+            renderer = subprocess.Popen(
+                ["ghostty", "--gtk-single-instance=false", "--config-file=/dev/null",
+                 "--window-width=47", "--window-height=29", "-e", *mux, "attach-session"],
+                env=desktop_env, stdout=log, stderr=log)
+            stack.callback(stop, renderer)
+            until(lambda: bool(tmux("list-clients")), timeout=15)
+            result["ghostty_ready_ms"] = round((time.monotonic() - start) * 1000, 1)
 
         def open_panel(*extra):
             start = time.monotonic()
@@ -254,11 +288,14 @@ def run(args, root):
         start = time.monotonic()
         send("Space")
         result["play_to_lyrics_ms"] = ready(start, "Fixture lyrics")
-        start = time.monotonic()
-        send("v")
-        result["first_spectrum_ms"] = ready(start, "▁▁")
-        if not visualizer_pid():
-            raise RuntimeError("The requested visualizer did not produce the measured frame")
+        if not args.endurance:
+            phase("lyrics_only")
+        if not args.endurance_lyrics:
+            start = time.monotonic()
+            send("v")
+            result["first_spectrum_ms"] = ready(start, "▁▁")
+            if not visualizer_pid():
+                raise RuntimeError("The requested visualizer did not produce the measured frame")
         if args.endurance:
             target = args.endurance.resolve()
             with target.open("w") as stream:
@@ -281,15 +318,16 @@ def run(args, root):
             send("Space")
             until(lambda: visible("Memutar"))
         if args.crash_check:
-            if not args.endurance:
+            if not args.endurance or args.endurance_lyrics:
                 send("v")
             until(lambda: visible("▁▁"))
             before = sample(runtime)
             old = next(pid for pid, row in before.items() if row["component"] == "sonora_daemon.py")
-            reader = visualizer_pid()
+            if not (reader := visualizer_pid()):
+                raise RuntimeError("No visualizer to verify after the daemon crash")
             os.kill(old, signal.SIGKILL)
             until(lambda: visible("Berhenti"))
-            until(lambda: reader not in sample(runtime))
+            until(lambda: all(not Path(f"/proc/{pid}").exists() for pid in (reader, old)))
             after = sample(runtime)
             if not any(pid != old and row["component"] == "sonora_daemon.py"
                        for pid, row in after.items()):
@@ -315,9 +353,37 @@ def run(args, root):
         if tmux("display-message", "-p", "-t", ":0", "#{pane_dead_status}") != "0":
             raise RuntimeError("Panel exited abnormally")
         until(lambda: not endpoint.exists() and not node_count())
-        until(lambda: all(row["component"] == "tmux" for row in sample(runtime).values()))
+        until(lambda: all(row["component"] in INFRASTRUCTURE for row in sample(runtime).values()))
         result["cleanup"] = True
     return result
+
+
+def launch(args):
+    command = ["dbus-run-session"]
+    with tempfile.TemporaryDirectory(prefix="sonora-bus-") as directory:
+        if args.ghostty:
+            # Start a session bus without service activation. Ghostty can draw
+            # without reaching the host desktop, keyring or accessibility bus.
+            config = Path(directory) / "session.conf"
+            config.write_text(f"""<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir={directory}</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*"/>
+    <allow receive_sender="*"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>""")
+            command.extend(["--config-file", config])
+        command.extend(["--", "/usr/bin/python3", __file__, *sys.argv[1:], "--inside"])
+        result = subprocess.run(command, stdout=subprocess.PIPE, text=True)
+        for line in result.stdout.splitlines():
+            if line.startswith(RESULT_PREFIX):
+                print(line.removeprefix(RESULT_PREFIX))
+            else:
+                print(line, file=sys.stderr)
+        return result.returncode
 
 
 if __name__ == "__main__":
@@ -326,17 +392,20 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=int, default=5)
     parser.add_argument("--profile", choices=("eco", "balanced", "performance"), default="balanced")
     parser.add_argument("--native", type=Path, help="test this native worker and disallow silent fallback")
+    parser.add_argument("--ghostty", action="store_true", help="attach Ghostty to tmux using a private software-rendered X11 display")
     parser.add_argument("--audio-graph", action="store_true", help="sample pw-top during active playback")
     parser.add_argument("--crash-check", action="store_true", help="kill the private daemon and verify reconnection")
     parser.add_argument("--resize-check", action="store_true", help="shrink and restore the pane without keyboard input")
     parser.add_argument("--endurance", type=Path, help="write one JSON record per sample")
+    parser.add_argument("--endurance-lyrics", action="store_true", help="isolate playback without starting the visualizer")
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     args.repo = args.repo.resolve()
     if args.seconds < 2:
         parser.error("--seconds requires at least two samples")
+    if args.endurance_lyrics and not args.endurance:
+        parser.error("--endurance-lyrics requires --endurance")
     if not args.inside:
-        raise SystemExit(subprocess.run(["dbus-run-session", "--", "/usr/bin/python3",
-                                         __file__, *os.sys.argv[1:], "--inside"]).returncode)
+        raise SystemExit(launch(args))
     with tempfile.TemporaryDirectory(prefix="sonora-perf-") as directory:
-        print(json.dumps(run(args, Path(directory)), sort_keys=True))
+        print(RESULT_PREFIX + json.dumps(run(args, Path(directory)), sort_keys=True))
