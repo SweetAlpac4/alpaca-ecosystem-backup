@@ -13,7 +13,7 @@ gi.require_version("Soup", "3.0")
 from gi.repository import Gio, GLib, Soup
 
 import sonora
-from sonora_ipc import config_value
+from sonora_ipc import MODE_ACTIONS, config_value, playback_modes
 
 FLATPAK = Path.home() / ".var/app" / sonora.APP_ID
 ROOT = FLATPAK / "data/sonora"
@@ -104,13 +104,17 @@ def metadata(item):
 
 class Player:
     spotify = True
+    # Pending requests never appear in snapshots. Only Soloist confirms modes.
+    requested_modes = pending_playlist = None
+    playlist_timer = 0
 
     def __init__(self, shared, keep, changed, notice, failed):
         self.shared, self.keep = shared, keep
         self.changed, self.notice, self.failed = changed, notice, failed
         self.closed = self.active = self.logged_in = False
         self.status, self.note = "Stopped", "Menghubungkan Soloist…"
-        self.meta, self.options, self.upcoming = {}, {}, ()
+        self.meta, self.upcoming = {}, ()
+        self.shuffle, self.loop = False, "None"
         self.position = self.volume = 0
         self.stamp = time.monotonic()
         self.resume = False
@@ -218,6 +222,7 @@ class Player:
         kind = msg["type"]
         if kind == "error":
             self.resume = False
+            self.cancel_modes()
             self.notice("Perintah ditolak Soloist")
             return
         if kind == "auth_state":
@@ -227,6 +232,9 @@ class Player:
             was_active = self.active
             self.active = self.logged_in and msg.get("is_active", self.active) is True
             if not self.active:
+                self.shuffle, self.loop = False, "None"
+                if was_active or not self.logged_in:
+                    self.cancel_modes()
                 self.meta, self.upcoming, self.status = {}, (), "Stopped"
                 self.position = 0
                 self.set_cover(None)
@@ -268,7 +276,18 @@ class Player:
         if "volume" in msg:
             self.volume = int(msg["volume"])
         if "options" in msg:
-            self.options = msg["options"] or {}
+            options = msg["options"] or {}
+            self.shuffle = options.get("shuffle") is True
+            self.loop = {"context": "Playlist", "track": "Track"}.get(options.get("repeat"), "None")
+            if self.requested_modes and self.requested_modes[:2] == (self.shuffle, self.loop):
+                self.requested_modes = None
+        if self.pending_playlist:
+            link, mode = self.pending_playlist
+            if kind == "context_changed" or (kind == "command_result" and msg.get("command") == "play"):
+                self.send("get_state")
+            elif kind == "playback_state" and (msg.get("context") or {}).get("uri") == link:
+                self.cancel_modes()
+                self.set_modes(mode == "ShuffleOn", "None")
         self.changed()
 
     def set_cover(self, url):
@@ -295,7 +314,8 @@ class Player:
         return self.position + int(elapsed*1e6)
 
     def snapshot(self):
-        return {"PlaybackStatus": self.status, "Position": self.current(), "Metadata": dict(self.meta)}
+        return {"PlaybackStatus": self.status, "Position": self.current(), "Metadata": dict(self.meta),
+                "Shuffle": self.shuffle, "LoopStatus": self.loop}
 
     def lyrics(self, link, cancelled=None):
         # The standalone profile never opens Flatpak storage.
@@ -315,11 +335,52 @@ class Player:
         from sonora_catalog import choices
         return choices(mode, query, cancelled)
 
-    def play(self, link):
+    def cancel_modes(self):
+        self.requested_modes = self.pending_playlist = None
+        if self.playlist_timer:
+            GLib.source_remove(self.playlist_timer)
+            self.playlist_timer = 0
+
+    def playlist_timeout(self):
+        self.playlist_timer = 0
+        self.pending_playlist = None
+        self.notice("Mode playlist belum dikonfirmasi Spotify")
+        return False
+
+    def play(self, link, mode=None):
         if not URI.fullmatch(link):
             raise RuntimeError("URI Spotify tidak valid")
+        if mode is not None and (mode not in ("ShuffleOn", "Sequential")
+                                 or not link.startswith("spotify:playlist:")):
+            raise RuntimeError("Pilih playlist untuk mengatur urutan")
+        self.cancel_modes()
         self.resume = False
         self.send("play", uri=link)
+        if mode:
+            # Never apply a picker action to the previous playlist while loading.
+            self.pending_playlist = link, mode
+            self.playlist_timer = GLib.timeout_add_seconds(10, self.playlist_timeout)
+
+    def mode_target(self):
+        # A second R can arrive before the first options_changed round trip.
+        if self.requested_modes and time.monotonic() < self.requested_modes[2]:
+            return self.requested_modes[:2]
+        return self.shuffle, self.loop
+
+    def set_modes(self, shuffle, loop):
+        old_shuffle, old_loop = self.mode_target()
+        if shuffle != old_shuffle:
+            self.send("set_shuffle", enabled=shuffle)
+        if loop != old_loop:
+            # Soloist has separate flags. Disable the competing flag first.
+            if loop == "Track":
+                self.send("set_repeat_context", enabled=False)
+                self.send("set_repeat_track", enabled=True)
+            else:
+                self.send("set_repeat_track", enabled=False)
+                self.send("set_repeat_context", enabled=loop == "Playlist")
+        if (shuffle, loop) != (old_shuffle, old_loop):
+            self.requested_modes = shuffle, loop, time.monotonic() + 2
 
     def control(self, cmd):
         if not self.active:
@@ -335,17 +396,10 @@ class Player:
             self.send("seek", position_ms=max(0, min(pos, self.meta.get("mpris:length", 0)//1000)))
         elif cmd in ("Louder", "Quieter"):
             self.send("set_volume", volume=max(0, min(100, self.volume+(5 if cmd == "Louder" else -5))))
-        elif cmd == "Shuffle":
-            self.send("set_shuffle", enabled=not self.options.get("shuffle"))
-        elif cmd == "Repeat":
-            mode = self.options.get("repeat", "off")
-            # Disable the previous mode first. Both flags may be set separately.
-            if mode == "context":
-                self.send("set_repeat_context", enabled=False)
-                self.send("set_repeat_track", enabled=True)
-            else:
-                self.send("set_repeat_track", enabled=False)
-                self.send("set_repeat_context", enabled=mode == "off")
+        elif cmd in MODE_ACTIONS:
+            if self.pending_playlist:
+                self.cancel_modes()
+            self.set_modes(*playback_modes(cmd, *self.mode_target()))
         else:
             self.send({"Play":"play", "Pause":"pause", "Stop":"pause",
                        "Next":"skip_next", "Previous":"skip_prev"}[cmd])
@@ -354,6 +408,7 @@ class Player:
         if self.closed:
             return
         self.closed = True
+        self.cancel_modes()
         self.cancel.cancel()
         for timer in (self.timer, self.watch):
             if timer:

@@ -10,8 +10,25 @@ import sys
 import time
 
 NOT_RUNNING = "Sonora belum berjalan"
+MODE_COMMANDS = {"shuffle": "Shuffle", "shuffle-on": "ShuffleOn", "shuffle-off": "ShuffleOff",
+                 "repeat": "Repeat", "repeat-off": "RepeatOff", "repeat-all": "RepeatAll",
+                 "repeat-one": "RepeatOne", "sequential": "Sequential"}
+MODE_ACTIONS = frozenset(MODE_COMMANDS.values())
 REMOTE = {"play": "Play", "pause": "Pause", "toggle": "PlayPause",
-          "next": "Next", "previous": "Previous", "stop": "Stop"}
+          "next": "Next", "previous": "Previous", "stop": "Stop", **MODE_COMMANDS}
+
+
+def playback_modes(command, shuffle, loop):
+    """Resolve a control against MPRIS state. Ordering and repetition are independent."""
+    if command == "Sequential":
+        return False, "None"
+    if command == "Shuffle":
+        return not shuffle, loop
+    if command in ("ShuffleOn", "ShuffleOff"):
+        return command == "ShuffleOn", loop
+    if command == "Repeat":
+        return shuffle, {"None": "Playlist", "Playlist": "Track", "Track": "None"}[loop]
+    return shuffle, {"RepeatOne": "Track", "RepeatAll": "Playlist", "RepeatOff": "None"}[command]
 
 
 def config_value(name, limit=64):

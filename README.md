@@ -40,7 +40,7 @@ Click an image to see it at full size.
 | [![Physical RAM with the anonymous memory segment highlighted](docs/previews/ramtop-memory.png)](docs/previews/ramtop-memory.png) | [![Processes ranked by anonymous PSS with the readable PID count](docs/previews/ramtop-anonymous.png)](docs/previews/ramtop-anonymous.png) |
 | Pick a slice or its label in **RAM fisik**. [Ramtop guide](apps/ramtop/) | **Anonim** shows which processes account for the largest shares and how much remains unexplained. |
 
-**Headless music with Sonora** · Run `spotify-panel --local ~/Music --headless` to play local music without opening the panel. Use `spotify-panel --remote pause` from another terminal. For Spotify, quit Sonora desktop and run `spotify-panel --spotify-sonora` with an existing Flatpak pairing. The optional Rust visualizer falls back to Python if the worker fails. [Setup and updates](terminal/sonora/) · [Live Spotify benchmark](docs/sonora-spotify-live-ab.md) · [Headless audit](docs/sonora-headless-audit.md)
+**Headless music with Sonora** · Run `spotify-panel --local ~/Music --headless` to play local music without opening the panel. Use `spotify-panel --remote pause` from another terminal. For Spotify, quit Sonora desktop and run `spotify-panel --spotify-sonora` with an existing Flatpak pairing. Press `p` to pick a playlist, then `S` to shuffle or `0` to play in order. Press `1` in the player to [repeat one track](terminal/sonora/#mode-putar). The optional Rust visualizer falls back to Python if the worker fails. [Setup and updates](terminal/sonora/) · [Live Spotify benchmark](docs/sonora-spotify-live-ab.md) · [Headless audit](docs/sonora-headless-audit.md)
 
 ### Move to a new laptop
 
@@ -202,7 +202,7 @@ Klik gambar untuk membuka versi penuh.
 | [![Diagram RAM fisik dengan segmen Anonim disorot](docs/previews/ramtop-memory.png)](docs/previews/ramtop-memory.png) | [![Peringkat proses berdasarkan PSS anonim dan jumlah PID yang terbaca](docs/previews/ramtop-anonymous.png)](docs/previews/ramtop-anonymous.png) |
 | Klik segmen atau nama kategori di **RAM fisik**. [Panduan Ramtop](apps/ramtop/#bahasa-indonesia) | **Anonim** menampilkan proses dengan kontribusi terbesar dan berapa banyak RAM yang belum bisa ditelusuri. |
 
-**Musik headless dengan Sonora** · Jalankan `spotify-panel --local ~/Music --headless` untuk memutar musik lokal tanpa membuka panel. Gunakan `spotify-panel --remote pause` dari terminal lain. Untuk Spotify, tutup Sonora desktop lalu jalankan `spotify-panel --spotify-sonora` dengan pairing Flatpak yang sudah ada. Visualizer Rust opsional beralih otomatis ke Python jika worker gagal. [Panduan pemasangan dan pembaruan](terminal/sonora/) · [Benchmark Spotify live](docs/sonora-spotify-live-ab.md) · [Audit headless](docs/sonora-headless-audit.md)
+**Musik headless dengan Sonora** · Jalankan `spotify-panel --local ~/Music --headless` untuk memutar musik lokal tanpa membuka panel. Gunakan `spotify-panel --remote pause` dari terminal lain. Untuk Spotify, tutup Sonora desktop lalu jalankan `spotify-panel --spotify-sonora` dengan pairing Flatpak yang sudah ada. Tekan `p` untuk memilih playlist, lalu `S` untuk acak atau `0` untuk berurutan. Tekan `1` di pemutar untuk [mengulang satu lagu](terminal/sonora/#mode-putar). Visualizer Rust opsional beralih otomatis ke Python jika worker gagal. [Panduan pemasangan dan pembaruan](terminal/sonora/) · [Benchmark Spotify live](docs/sonora-spotify-live-ab.md) · [Audit headless](docs/sonora-headless-audit.md)
 
 ### Pindah laptop
 

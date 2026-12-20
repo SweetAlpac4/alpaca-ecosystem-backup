@@ -8,7 +8,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 ROOT = Path(__file__).resolve().parents[1] / "terminal/sonora"
 sys.path.insert(0, str(ROOT / "config"))
@@ -154,6 +154,58 @@ class Soloist(unittest.TestCase):
         p.send.assert_called_with("play", uri=TRACK)
         with self.assertRaises(RuntimeError):
             p.play("file:///etc/hosts")
+
+    def test_modes_wait_for_confirmation_and_repeat_handles_fast_input(self):
+        p = self.player
+        p.event(dict(type="playback_state", is_active=True, status="paused", item=item(),
+                     options=dict(shuffle=True, repeat="off")))
+        p.send.reset_mock()
+        p.control("Repeat")
+        p.control("Repeat")
+        self.assertEqual(p.send.call_args_list, [
+            call("set_repeat_track", enabled=False), call("set_repeat_context", enabled=True),
+            call("set_repeat_context", enabled=False), call("set_repeat_track", enabled=True)])
+        self.assertEqual(p.snapshot()["LoopStatus"], "None")
+        p.event(dict(type="options_changed", options=dict(shuffle=True, repeat="track")))
+        self.assertEqual(p.snapshot()["LoopStatus"], "Track")
+        self.assertTrue(p.snapshot()["Shuffle"])
+        p.send.reset_mock()
+        p.control("Sequential")
+        self.assertEqual(p.send.call_args_list, [
+            call("set_shuffle", enabled=False), call("set_repeat_track", enabled=False),
+            call("set_repeat_context", enabled=False)])
+        self.assertEqual(p.status, "Paused")
+        p.event(dict(type="device_changed", is_active=False))
+        self.assertFalse(p.snapshot()["Shuffle"])
+        self.assertEqual(p.snapshot()["LoopStatus"], "None")
+        self.assertIsNone(p.requested_modes)
+
+    def test_playlist_mode_is_scoped_to_confirmed_context(self):
+        p = self.player
+        with patch.object(solo.GLib, "timeout_add_seconds", return_value=42), \
+                patch.object(solo.GLib, "source_remove") as remove:
+            p.play(PLAYLIST, "ShuffleOn")
+            p.send.assert_called_with("play", uri=PLAYLIST)
+            p.event(dict(type="playback_state", is_active=True, context=dict(uri=ALBUM)))
+            p.event(dict(type="context_changed", context=dict(uri=PLAYLIST)))
+            p.send.assert_called_with("get_state")
+            self.assertNotIn(call("set_shuffle", enabled=True), p.send.call_args_list)
+            p.event(dict(type="playback_state", is_active=True, context=dict(uri=PLAYLIST),
+                         options=dict(shuffle=False, repeat="track")))
+            remove.assert_called_once_with(42)
+            self.assertEqual(p.send.call_args_list[-3:], [
+                call("set_shuffle", enabled=True), call("set_repeat_track", enabled=False),
+                call("set_repeat_context", enabled=False)])
+            self.assertIsNone(p.pending_playlist)
+            p.play(PLAYLIST, "Sequential")
+            p.play(TRACK)
+            self.assertIsNone(p.pending_playlist)
+            p.play(PLAYLIST, "Sequential")
+            self.assertFalse(p.playlist_timeout())
+            self.assertIsNone(p.pending_playlist)
+            p.notice.assert_called_once()
+            with self.assertRaises(RuntimeError):
+                p.play(TRACK, "ShuffleOn")
 
     def test_queue_drops_unused_provider_payload(self):
         import weakref
