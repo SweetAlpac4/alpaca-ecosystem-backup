@@ -121,6 +121,7 @@ class View:
         self.mascot_tick = None
         self.progress_region = self.lyric_region = self.wave_region = None
         self.progress_key = self.lyric_key = self.wave_key = None
+        self.mode_row = self.mode_key = None
         self.rose = curses.A_BOLD
         self.muted = curses.A_DIM
         self.accent = curses.A_BOLD
@@ -221,8 +222,9 @@ class View:
         self.width = self.right - self.left
         self.small = self.height < 11 or self.width < 16
         notice = "Mengirim pilihan ke Sonora…" if "play" in app.jobs else app.notice
+        modes = getattr(app, "shuffle", None) is not None and app.loop is not None
         layout = (self.height, cols, app.online, app.status, app.status_note, app.wave_view,
-                  app.meta, notice)
+                  app.meta, notice, modes, getattr(app, "source", None))
         rate = self.active_rate if app.status == "Playing" else self.rest_rate
         tick = int(now * rate)
         if not app.mode and layout == self.layout_key:
@@ -242,6 +244,8 @@ class View:
                 dirty = self.render_lyrics(app) or dirty
             if self.wave_region:
                 dirty = self.render_spectrum(app) or dirty
+            if self.mode_row is not None:
+                dirty = self.render_modes(app) or dirty
             if dirty:
                 self.screen.refresh()
             return
@@ -249,6 +253,7 @@ class View:
         self.mascot_tick = tick
         self.progress_region = self.lyric_region = self.wave_region = None
         self.progress_key = self.lyric_key = self.wave_key = None
+        self.mode_row = self.mode_key = None
         self.hits = []
         self.art = None
         self.screen.erase()
@@ -258,7 +263,7 @@ class View:
         elif app.mode:
             self.browser(app)
         else:
-            self.player(app)
+            self.player(app, modes)
         if notice:
             self.put(self.height - 1, self.left, " " * self.width)
             self.center(self.height - 1, notice, self.title)
@@ -274,7 +279,8 @@ class View:
         divider = mascot_rows - 1 if mascot_rows else top + 1
         compact = mascot_rows == 5 and self.width < 36
         self.put(top, self.left, "Sonora" if compact else "  Sonora", self.title, key="o" if interactive else None)
-        status = {"Playing": "Memutar", "Paused": "Dijeda", "Stopped": "Berhenti"}
+        status = {"Playing": "Memutar", "Paused": "Dijeda", "Stopped": "Berhenti",
+                  "Buffering": "Memuat"}
         label = status.get(app.status, "Siap" if app.online else "Offline")
         if self.width >= 22:
             if not compact:
@@ -292,32 +298,76 @@ class View:
             self.center(divider, " (=T.T=) " if rainy else face, self.violet if rainy else self.rose)
         return divider + 1
 
-    def player(self, app):
+    def player(self, app, modes):
         roomy = self.height >= 23
         top = self.heading(app)
         if not app.online:
             self.offline_top = top
             self.offline(top, app.status_note)
             return
-        footer = self.height - (4 if roomy else 3)
+        modes = modes and bool(app.meta.get("xesam:title"))
+        footer = self.height - (4 if roomy or modes else 3)
+        if modes:
+            self.mode_row = footer
         if not app.meta.get("xesam:title"):
             mid = (top + footer) // 2
             self.center(mid - 1, app.status_note or "Belum ada lagu", curses.A_BOLD)
-            self.center(mid + 1, "  o  Buka Sonora ↗  ", self.selected, "o")
+            if getattr(app, "source", None) == "spotify" and app.status_note.startswith("Spasi untuk"):
+                self.center(mid + 1, " p  Pilih playlist " if self.width >= 18 else " p Playlist ",
+                            self.selected, "p")
+                if self.width >= 34 and mid + 3 < footer:
+                    self.center(mid + 3, "Di daftar, tekan 0 Urut atau S Acak", self.accent)
+            else:
+                self.center(mid + 1, "  o  Buka Sonora ↗  ", self.selected, "o")
         else:
             self.track(app, top + int(roomy), footer)
 
-        if roomy:
+        if modes:
+            self.render_modes(app)
+        elif roomy:
             self.put(footer, self.left, "─" * self.width, self.muted)
         if self.width >= 38:
-            self.shortcuts(footer + int(roomy), [("/", "Cari lagu", "/"), ("p", "Playlist", "p"),
-                                                 ("o", "Buka Sonora", "o")])
+            self.shortcuts(self.height - 3, [("/", "Cari lagu", "/"), ("p", "Playlist", "p"),
+                                             ("o", "Buka Sonora", "o")])
             action = "Jeda" if app.status == "Playing" else "Putar"
             self.shortcuts(self.height - 2, [("← →", "Lagu", "n"), ("Spasi", action, " "),
                                              ("q", "Tutup", "q")])
         else:
-            self.shortcuts(footer + int(roomy), [("/", "Cari", "/"), ("p", "Playlist", "p")])
+            self.shortcuts(self.height - 3, [("/", "Cari", "/"), ("p", "Playlist", "p")])
             self.shortcuts(self.height - 2, [("o", "Buka", "o"), ("q", "Tutup", "q")])
+
+    def render_modes(self, app):
+        """Stable hit areas as state changes, even while paused or showing lyrics."""
+        key = app.shuffle, app.loop
+        if self.mode_key == key:
+            return False
+        row = self.mode_row
+        fresh = self.mode_key is None
+        if not fresh:
+            self.clear_rows(row, row + 1)
+        self.mode_key = key
+        shuffle, loop = key
+        if self.width >= 28:
+            single, all_tracks = ("Ulang satu", "Ulang semua") if self.width >= 40 else ("Satu", "Semua")
+            buttons = [("0", "Urut", not shuffle and loop == "None"), ("S", "Acak", shuffle),
+                       ("1", single, loop == "Track"), ("R", all_tracks, loop == "Playlist")]
+        else:
+            repeat = {"Playlist": "Semua", "Track": "Satu "}.get(loop, "Mati ")
+            buttons = [("S", "Acak" if shuffle else "Urut", shuffle), ("R", repeat, loop != "None")]
+        size = sum(len(label) + 2 for _, label, _ in buttons)
+        gap = min(3, (self.width - size) // (len(buttons) - 1))
+        x = self.left + (self.width - size - gap * (len(buttons) - 1)) // 2
+        for shortcut, label, active in buttons:
+            end = x + 2 + len(label)
+            if active:
+                self.put(row, x, shortcut + " " + label, self.selected)
+            else:
+                self.put(row, x, shortcut, self.title)
+                self.put(row, x + 2, label, self.accent)
+            if fresh:
+                self.hits.append((row, x, end, shortcut))
+            x = end + gap
+        return True
 
     def offline(self, top, note, incremental=False):
         button = self.height - (5 if self.height >= 20 else 4)
@@ -475,7 +525,8 @@ class View:
         if not heights:
             self.center(mid, "Menunggu audio Sonora…", self.muted)
             return True
-        bottom = end - 1 - (end - start - height) // 2
+        # Leave the spare row next to the mode buttons instead of the tabs.
+        bottom = end - 1 - (end - start - height + int(self.mode_row is not None)) // 2
         colors = (self.accent, self.violet, self.rose)
         shades = " ▁▂▃▄▅▆▇█"
         for row in range(height):
@@ -487,6 +538,9 @@ class View:
             self.center(bottom - row, bars, colors[row * len(colors) // height])
         return True
 
+    def page_size(self):
+        return max(1, (self.height - 11) // (2 if self.height >= 16 else 1))
+
     def browser(self, app):
         self.put(0, self.left, "  Sonora", self.title, key="escape")
         if self.width >= 24:
@@ -496,18 +550,20 @@ class View:
         self.put(2, self.left + 9, "  Playlist  ",
                  self.selected if app.mode == "playlist" else self.muted, key="playlist")
         prompt = "Judul atau artis" if app.mode == "song" else "Nama playlist"
-        query = app.query
+        query = app.detail.title if app.detail else app.query
         if app.editing:
             while query and wcswidth(query) > self.width - 5:
                 query = query[1:]
         field = query or (" " + prompt if app.editing else prompt)
-        self.put(4, self.left, "  " + field, 0 if query else self.muted)
+        self.put(4, self.left, ("♫  " if app.detail else "  ") + field, 0 if query else self.muted)
         if app.editing:
             self.put(4, self.left + 3 + wcswidth(query), "▏", self.title)
         self.hits.append((4, self.left, self.right, "edit"))
         self.put(5, self.left, "─" * self.width, self.rose if app.editing else self.muted)
         caption = "Hasil pencarian" if app.searched else (
             "Antrean berikutnya" if app.mode == "song" else "Playlist kamu")
+        if app.detail:
+            caption = "Isi playlist" if app.detail.link.startswith("spotify:playlist:") else "Isi pilihan"
         self.put(6, self.left, caption, self.muted, self.width - 8)
         if app.items:
             count = f"{app.index + 1}/{len(app.items)}"
@@ -516,7 +572,7 @@ class View:
             self.center(max(7, self.height // 2), app.list_note, self.muted)
 
         stride = 2 if self.height >= 16 else 1
-        count = max(1, (self.height - 11) // stride)
+        count = self.page_size()
         first = max(0, min(app.index - count // 2, len(app.items) - count))
         for i, item in enumerate(app.items[first:first + count]):
             idx = first + i
@@ -527,7 +583,7 @@ class View:
             self.put(y, self.left, label + " " * max(0, self.width - 3 - wcswidth(label)), style)
             self.put(y, self.right - 3, "  ", style if chosen else self.accent, key=("play", idx))
             self.hits.append((y, self.left, self.right - 3, ("select", idx)))
-            if stride == 2:
+            if stride == 2 and not (app.mode == "playlist" and item.subtitle == "Playlist"):
                 self.put(y + 1, self.left + 3, item.subtitle, self.muted)
                 self.hits.append((y + 1, self.left, self.right, ("select", idx)))
         if app.editing:
@@ -538,3 +594,14 @@ class View:
             keys = [("Enter", "Cari" if app.editing else "Putar", "enter"),
                     ("Esc", "Balik", "escape")]
         self.shortcuts(self.height - 2, keys)
+        if app.playlist_target() and "play" not in app.jobs:
+            labels = ("Urut", "Acak")
+            if app.detail and self.width >= 32:
+                labels = ("Urut playlist", "Acak playlist")
+            elif self.width >= 40:
+                labels = ("Putar urut", "Putar acak")
+            choices = [("0", labels[0], "0"), ("S", labels[1], "S")]
+            if app.source == "spotify" and not app.detail and self.width >= 22:
+                choices.append(("i", "Isi playlist" if self.width >= 42 else "Isi", "i"))
+            if self.height >= 12 or not app.notice:
+                self.shortcuts(self.height - (3 if self.height >= 12 else 1), choices)

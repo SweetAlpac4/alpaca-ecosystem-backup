@@ -22,10 +22,12 @@ from sonora_ui import View
 
 CONTROLS = {" ": "PlayPause", "n": "Next", "b": "Previous",
             curses.KEY_RIGHT: "Next", curses.KEY_LEFT: "Previous"}
-SPOTIFY_KEYS = {"[": "Back", "]": "Forward", "+": "Louder", "-": "Quieter",
-                "S": "Shuffle", "R": "Repeat"}
+SPOTIFY_KEYS = {"[": "Back", "]": "Forward", "+": "Louder", "-": "Quieter"}
+MODE_KEYS = {"S": "Shuffle", "R": "Repeat", "1": "RepeatOne", "0": "Sequential"}
 KEYS = {"\n": "enter", "\r": "enter", curses.KEY_ENTER: "enter", "\x1b": "escape",
         "\t": "tab", curses.KEY_UP: "up", curses.KEY_DOWN: "down",
+        curses.KEY_NPAGE: "page_down", curses.KEY_PPAGE: "page_up",
+        curses.KEY_HOME: "first", curses.KEY_END: "last",
         curses.KEY_BACKSPACE: "backspace", "\x7f": "backspace", "\b": "backspace"}
 
 
@@ -38,12 +40,13 @@ class Panel:
         self.sequence = 0
         self.playback = self.position = 0
         self.online = False
+        self.source = self.shuffle = self.loop = None
         self.status = ""
         self.status_note = NOT_RUNNING
         self.meta = {}
         self.wave_view = False
         self.jobs = {}
-        self.mode = None
+        self.clear_browser()
         self.notice = ""
         self.notice_until = 0
         self.track = None
@@ -67,11 +70,12 @@ class Panel:
         self.levels = []
         self.wants_lyrics = False
         self.online = False
+        self.source = self.shuffle = self.loop = None
         self.status = ""
         self.status_note = NOT_RUNNING
         self.meta = {}
         self.jobs.clear()
-        self.mode = None
+        self.clear_browser()
         self.track = None
 
     def send(self, *args):
@@ -97,6 +101,7 @@ class Panel:
         if name == "status":
             self.online, self.status_note, self.status, self.playback, self.meta, self.stamp = args
             if self.mode and self.status_note == NOT_RUNNING:
+                self.parent_list = None
                 self.choose("escape")
             track = tuple(self.meta.get(key) for key in ("mpris:trackid", "xesam:title", "xesam:url"))
             if track != self.track:
@@ -106,6 +111,11 @@ class Panel:
                 self.line_index = 0
                 self.levels = []
                 self.lyric_note = "Memuat lirik…"
+        elif name == "modes":
+            self.source, self.shuffle, self.loop = args
+            if self.mode == "song" and not self.searched and not self.query:
+                self.index = 0
+                self.submit("choices", "song", "")
         elif name == "lyrics":
             self.lyrics(args[0])
             if args[1]:
@@ -119,11 +129,12 @@ class Panel:
             _, error, result = args
             if name == "choices":
                 self.items = [SimpleNamespace(**item) for item in result or []]
+                self.index = min(self.index, max(0, len(self.items) - 1))
                 self.list_note = error or ("Tidak ada hasil" if self.searched else "Daftar kosong")
             elif error:
                 self.notify(error)
             else:
-                self.mode = None
+                self.clear_browser()
                 self.notify("Memulai pemutaran…")
 
     def lyrics(self, data):
@@ -136,9 +147,19 @@ class Panel:
         self.lyric_note = {"loading": "Memuat lirik…", "instrumental": "Instrumental",
                            "disabled": "Lirik dinonaktifkan di Sonora"}.get(state, "Lirik belum tersedia")
 
-    def browse(self, mode, query=""):
+    def clear_browser(self):
+        self.jobs.pop("choices", None)
+        self.mode = self.detail = self.parent_list = None
+        self.items = []
+        self.query = ""
+
+    def browse(self, mode, query="", detail=None):
+        # Keep one list so Esc from a playlist restores the cursor without another request.
+        self.parent_list = ((self.mode, self.query, self.items, self.index)
+                            if detail and detail.link.startswith("spotify:playlist:") else None)
         self.notice = ""
         self.mode = mode
+        self.detail = detail
         self.query = query
         self.searched = bool(query)
         self.editing = mode == "song" and not query
@@ -147,22 +168,47 @@ class Panel:
         self.list_note = "Mencari…" if query else "Memuat…"
         self.submit("choices", mode, query)
 
+    def playlist_target(self):
+        if self.editing or self.source not in ("local", "spotify"):
+            return None
+        if self.detail and self.detail.link.startswith("spotify:playlist:"):
+            return self.detail
+        if self.items:
+            item = self.items[self.index]
+            if (item.link.startswith("spotify:playlist:") or
+                    (self.source == "local" and self.mode == "playlist")):
+                return item
+        return None
+
     def choose(self, key):
         if key == "escape":
-            self.jobs.pop("choices", None)
+            parent = self.parent_list
+            self.clear_browser()
             self.send("cancel")
-            self.mode = None
+            if parent and self.online:
+                self.mode, self.query, self.items, self.index = parent
+                self.searched = bool(self.query)
+                self.editing = False
+                self.notice = ""
         elif key in ("song", "playlist", "tab"):
             if key == "tab":
                 key = "playlist" if self.mode == "song" else "song"
             self.browse(key)
         elif key == "edit" or (key == "/" and not self.editing):
+            if self.detail:
+                self.detail = self.parent_list = None
+                self.query = ""
             self.editing = True
         elif key in ("up", "down"):
             if self.items:
                 if not self.editing:
                     self.index = (self.index + (1 if key == "down" else -1)) % len(self.items)
                 self.editing = False
+        elif key in ("first", "last", "page_up", "page_down") and self.items and not self.editing:
+            last = len(self.items) - 1
+            page = self.view.page_size()
+            self.index = {"first": 0, "last": last, "page_up": max(0, self.index - page),
+                          "page_down": min(last, self.index + page)}[key]
         elif key == "enter" and self.editing:
             self.browse(self.mode, self.query.strip())
             self.editing = False
@@ -178,11 +224,16 @@ class Panel:
                 self.query = ""
             elif isinstance(key, str) and len(key) == 1 and key.isprintable() and len(self.query) < 200:
                 self.query += key
-        elif key == "i" and self.items and spotify:
-            link = self.items[self.index].link
+        elif key in ("S", "0") and "play" not in self.jobs:
+            target = self.playlist_target()
+            if target:
+                self.submit("play", vars(target), "ShuffleOn" if key == "S" else "Sequential")
+        elif key == "i" and self.items and self.source == "spotify":
+            item = self.items[self.index]
+            link = item.link
             if link.startswith(("spotify:album:", "spotify:artist:", "spotify:playlist:")):
-                self.browse("song", ">" + link)
-        elif key == "u" and self.items and spotify:
+                self.browse("song", ">" + link, detail=item)
+        elif key == "u" and self.items and self.source == "spotify":
             self.notify(self.items[self.index].link)
         elif key == "a" and self.items:
             self.send("spotify-control", "Add", self.items[self.index].link)
@@ -213,6 +264,14 @@ class Panel:
         elif key in ("up", "down") and self.lines and not self.starts:
             step = 1 if key == "down" else -1
             self.line_index = max(0, min(len(self.lines) - 1, self.line_index + step))
+        elif key in MODE_KEYS and self.online:
+            if self.shuffle is None or self.loop is None:
+                self.notify("Mode putar tidak tersedia")
+            elif self.source == "spotify" and not self.meta:
+                self.notify("Putar lagu atau pilih playlist dahulu")
+            else:
+                action = "RepeatOff" if key == "1" and self.loop == "Track" else MODE_KEYS[key]
+                self.send("control", action)
         elif key in SPOTIFY_KEYS and self.online:
             self.send("spotify-control", SPOTIFY_KEYS[key])
         elif key in CONTROLS and self.online:
