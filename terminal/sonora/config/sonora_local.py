@@ -202,17 +202,21 @@ class Player:
         self.resume_position = 0
         self.status = "Stopped"
 
-    def checkpoint(self):
-        if not self.session or self.resume_position or self.status not in ("Playing", "Paused"):
+    def checkpoint(self, position=None):
+        if not self.session or self.resume_position:
             return
+        if position is None:
+            if self.status not in ("Playing", "Paused"):
+                return
+            ok, position = self.pipeline.query_position(self.gst.Format.TIME)
+            if not ok or position < 0:
+                return
         from sqlite3 import Error as DatabaseError
-        ok, position = self.pipeline.query_position(self.gst.Format.TIME)
-        if ok and position >= 0:
-            try:
-                self.session.save(self.library, position)
-            except (OSError, DatabaseError):
-                self.session = None
-                self.notice("Gagal menyimpan posisi musik lokal")
+        try:
+            self.session.save(self.library, position)
+        except (OSError, DatabaseError):
+            self.session = None
+            self.notice("Gagal menyimpan posisi musik lokal")
 
     def checkpoint_tick(self):
         self.checkpoint()
@@ -246,8 +250,8 @@ class Player:
             self.library.index = max(0, min(len(self.library.queue) - 1, new))
             self.load()
         if command == "Stop":
-            self.checkpoint()
             self.stop()
+            self.checkpoint(0)
         else:
             pause = command == "Pause" or (command == "PlayPause" and self.status in ("Playing", "Buffering"))
             result = self.pipeline.set_state(gst.State.PAUSED if pause or self.resume_position else gst.State.PLAYING)
@@ -280,6 +284,7 @@ class Player:
                     self.notice("Lagu berikutnya tidak tersedia")
             else:
                 self.stop()
+                self.checkpoint(0)
         elif msg.type == kind.TAG:
             tags = msg.parse_tag()
             for name in ("title", "artist", "album"):

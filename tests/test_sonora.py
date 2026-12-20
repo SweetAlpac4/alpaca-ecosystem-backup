@@ -197,6 +197,17 @@ class LocalFiles(unittest.TestCase):
             self.assertEqual(session.restore(restored), 12_000_000_000)
             self.assertEqual(restored.queue[restored.index], self.second)
 
+    def test_finished_local_queue_clears_saved_position(self):
+        from types import SimpleNamespace
+        player = self.local.Player.__new__(self.local.Player)
+        player.gst = SimpleNamespace(MessageType=SimpleNamespace(ERROR=0, EOS=1))
+        player.library = SimpleNamespace(index=0, queue=["song"])
+        player.stop, player.checkpoint, player.changed = Mock(), Mock(), Mock()
+        player.message(None, SimpleNamespace(type=1))
+        player.stop.assert_called_once()
+        player.checkpoint.assert_called_once_with(0)
+        player.changed.assert_called_once()
+
     def test_synced_lyrics_and_cover(self):
         lrc = self.first.with_suffix(".lrc")
         lrc.write_text("[ti:Title]\n[00:04.50][00:01.02]one\n[00:02.009]two")
