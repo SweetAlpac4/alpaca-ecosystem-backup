@@ -37,6 +37,25 @@ Untuk `lagu.flac`, simpan `lagu.lrc` atau `lagu.txt` di sampingnya. Sampul bisa 
 
 Semua panel mengikuti satu sumber. Tutup Sonora desktop sebelum memakai mode lokal. Jika desktop mengambil nama MPRIS Sonora, daemon menghentikan mesin lokal dan mengikuti desktop. Jeda dulu sebelum menekan `o` untuk beralih. Untuk mengganti folder, jeda dan tutup semua panel selama dua detik. Opsi `--keep-playing` berlaku untuk sesi lokal bersama. Jika tidak dipilih, daemon berhenti sekitar 1,2 detik setelah panel terakhir tutup. Menutup satu panel tidak menghentikan panel lain.
 
+## Mode putar
+
+Tekan **`p`**, pilih playlist dengan `↑` atau `↓`, lalu tekan **`S` untuk acak** atau **`0` untuk berurutan**. Kedua pilihan memulai playlist dengan pengulangan dimatikan. `Enter` tetap memutar pilihan seperti biasa. Saat mengetik di kolom pencarian, huruf dan angka masuk ke kueri. Tekan `↓` untuk beralih ke daftar.
+
+Di pemutar, klik nama mode atau gunakan tombol berikut. Sorotan merah muda menunjukkan mode yang aktif. Acak bisa dipakai bersama ulang satu atau ulang semua.
+
+| Tombol | Saat lagu diputar atau dijeda |
+| --- | --- |
+| `S` (Shift+s) | Aktifkan atau matikan acak pada antrean aktif. |
+| `1` | Ulangi lagu saat ini. Tekan lagi untuk mematikan pengulangan. |
+| `R` (Shift+r) | Ganti pengulangan dari nonaktif ke seluruh playlist, satu lagu, lalu nonaktif lagi. |
+| `0` (angka nol) | Kembali ke urutan asli dan matikan pengulangan. |
+
+**Musik lokal.** Acak menyimpan urutan sementara untuk playlist atau folder aktif. Tombol `←` dan `→` mengikuti urutan tersebut, termasuk saat ulang satu aktif. Setiap entri mendapat satu giliran per putaran, termasuk lagu yang sengaja dicantumkan dua kali. Ulang semua memakai kembali urutan yang sama. Perubahan mode mempertahankan lagu dan posisi. Sesi lokal baru dimulai berurutan, termasuk saat memulihkan posisi.
+
+**Spotify Soloist.** Pada playlist, tekan `i` untuk melihat isinya. Di sana, `S` dan `0` memutar **seluruh playlist**, sedangkan `Enter` memutar satu lagu yang disorot. Tekan `Esc` untuk kembali ke daftar semula. Gunakan `Page Up`, `Page Down`, `Home`, dan `End` untuk navigasi cepat. Sonora menunggu konfirmasi konteks playlist sebelum mengatur urutan. Spotify menentukan lagu pertama dan ketersediaan mode melalui [API resmi Soloist](https://developer.spotify.com/personal/documentation/soloist/reference/websocket-api).
+
+Semua panel berbagi mode lewat daemon. Aplikasi pengontrol MPRIS bisa membaca dan menulis `Shuffle` serta `LoopStatus` pada `AlpacaSonora`. Saat mengikuti Sonora desktop, kontrol di pemutar bergantung pada dukungan properti MPRIS aplikasi desktop.
+
 ## Spotify tanpa GUI
 
 Mode Soloist opsional sudah diuji dengan pairing Sonora Flatpak. [Hasil uji akun aktif dan batas fitur](../../docs/sonora-spotify.md) · [Persyaratan Ubuntu](../../REQUIREMENTS.md#sonora)
@@ -96,7 +115,7 @@ Profil bersama mencari lirik di cache Sonora lebih dahulu. Untuk mengizinkan ked
 | `a` pada lagu | Tambahkan ke antrean saat Soloist aktif |
 | `[` dan `]` | Mundur atau maju 10 detik |
 | `-` dan `+` | Volume turun atau naik 5 poin |
-| `S` dan `R` | Acak dan siklus ulang konteks, lagu, lalu nonaktif |
+| `S`, `1`, `R`, `0` | [Acak, ulang satu, siklus ulang, atau kembali berurutan](#mode-putar) |
 
 ### Startup, pembaruan dan rollback
 
@@ -118,6 +137,8 @@ spotify-panel --sleep 0
 ```
 
 `--headless` mulai memutar folder lokal dan mempertahankan daemon tanpa tmux. `--remote` mengendalikan sesi Sonora yang sudah ada. Selain `status` dan `pause`, tersedia `play`, `toggle`, `next`, `previous`, dan `stop`. Timer tidur menerima detik dan menjeda sesi aktif. Nilai `0` membatalkannya. `--remote diagnostics` melaporkan format PCM, sample rate, sink, periode buffer stream dan hitungan gabungan xrun/error graph PipeWire.
+
+Untuk skrip, gunakan perintah eksplisit seperti `spotify-panel --remote shuffle-on`, `--remote shuffle-off`, `--remote repeat-one`, `--remote repeat-all`, atau `--remote repeat-off`. Perintah `--remote shuffle` dan `--remote repeat` mengikuti siklus tombol panel. `--remote sequential` mereset keduanya. Periksa `Shuffle` dan `LoopStatus` lewat `--remote status` untuk melihat keadaan yang sudah dikonfirmasi pemutar.
 
 ### Preferensi headless
 
