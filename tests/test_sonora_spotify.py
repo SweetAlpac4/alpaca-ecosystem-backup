@@ -69,6 +69,43 @@ class Soloist(unittest.TestCase):
             self.assertFalse(self.player.lyrics(TRACK)["lines"])
             self.assertEqual(https.call_count, 3)
 
+    def test_cancel_interrupts_an_established_lyrics_socket(self):
+        from threading import Event, Thread
+        from sonora_daemon import JobCancellation
+
+        cancellation = JobCancellation()
+        meta = {"xesam:url": TRACK, "xesam:title": "Test", "xesam:artist": ["Artist"],
+                "xesam:album": "Album", "mpris:length": 123000000}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_CONFIG_HOME=tmp), \
+                patch("http.client.HTTPSConnection") as https, patch.object(catalog, "_retry_after", 0):
+            source = Path(tmp) / "alpaca-sonora/lyrics"
+            source.parent.mkdir()
+            source.write_text("lrclib")
+            listener, peer = socket.socketpair()
+            waiting = Event()
+            replies = []
+            with listener, peer:
+                listener.settimeout(2)
+                connection = https.return_value
+                connection.sock = listener
+
+                def get_response():
+                    waiting.set()
+                    if not listener.recv(1):
+                        raise ConnectionError("fixture socket closed")
+
+                connection.getresponse.side_effect = get_response
+                worker = Thread(target=lambda: replies.append(catalog.independent_lyrics(
+                    meta, TRACK, cancellation)))
+                worker.start()
+                try:
+                    self.assertTrue(waiting.wait(1))
+                finally:
+                    cancellation.cancel()
+                    worker.join(.75)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(replies, [{"state": "ready", "lines": []}])
+
     def setUp(self):
         p = self.player = solo.Player.__new__(solo.Player)
         p.status, p.position, p.meta, p.upcoming = "Stopped", 0, {}, []

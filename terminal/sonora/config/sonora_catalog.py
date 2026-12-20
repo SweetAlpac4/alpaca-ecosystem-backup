@@ -1,5 +1,5 @@
 """Headless metadata only. No audio, account changes or player-control API."""
-from contextlib import closing
+from contextlib import closing, contextmanager
 import json
 import sqlite3
 from gi.repository import Gio, GLib
@@ -102,6 +102,36 @@ def cached_lyrics(link):
 _retry_after = 0.0
 
 
+@contextmanager
+def cancellable_http(conn, cancelled):
+    token = getattr(cancelled, "cancellable", None)
+    if token is None:
+        yield
+        return
+    from socket import SHUT_RDWR
+
+    # DNS, TCP and TLS setup still use the connection timeout. Retain the
+    # established socket even if HTTPResponse later takes its file handle.
+    if cancelled.is_set():
+        raise OSError("request cancelled")
+    conn.connect()
+    sock = conn.sock
+
+    def interrupt(*_):
+        try:
+            sock.shutdown(SHUT_RDWR)
+        except OSError:
+            pass
+
+    handler = token.connect(interrupt)
+    try:
+        if cancelled.is_set():
+            raise OSError("request cancelled")
+        yield
+    finally:
+        token.disconnect(handler)
+
+
 def independent_lyrics(meta, link, cancelled=None):
     """Opt in per machine. Only the daemon's current track is retained."""
     from pathlib import Path
@@ -128,7 +158,7 @@ def independent_lyrics(meta, link, cancelled=None):
         from urllib.parse import urlencode
         from sonora_local import parse_lyrics
         query = urlencode(dict(track_name=title, artist_name=artists[0], album_name=album, duration=seconds))
-        with closing(HTTPSConnection("lrclib.net", timeout=5)) as conn:
+        with closing(HTTPSConnection("lrclib.net", timeout=5)) as conn, cancellable_http(conn, cancelled):
             conn.request("GET", "/api/get?"+query, headers={"User-Agent": "Alpaca-Sonora/1.0"})
             with conn.getresponse() as reply:
                 if reply.status in (429, 503):

@@ -7,7 +7,6 @@ from pathlib import Path
 import signal
 import socket
 import sys
-import threading
 import time
 
 from gi.repository import Gio, GLib, GLibUnix
@@ -20,6 +19,17 @@ OBJECT = "/org/mpris/MediaPlayer2"
 READ = GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR
 LYRIC_ENTRIES = 16
 LYRIC_BYTES = 1 << 20
+
+
+class JobCancellation:
+    def __init__(self):
+        self.cancellable = Gio.Cancellable()
+
+    def is_set(self):
+        return self.cancellable.is_cancelled()
+
+    def cancel(self):
+        self.cancellable.cancel()
 
 
 class Client:
@@ -370,12 +380,12 @@ class Daemon:
     def cancel(self, key):
         job = self.jobs.pop(key, None)
         if job:
-            job[0].set()
+            job[0].cancel()
             job[1].cancel()
 
     def submit(self, key, sequence, func, *args):
         self.cancel(key)
-        stop = threading.Event()
+        stop = JobCancellation()
         task = self.pool.submit(func, *args, cancelled=stop)
         self.jobs[key] = stop, task
         task.add_done_callback(lambda job: GLib.idle_add(self.finished, key, sequence, job))
