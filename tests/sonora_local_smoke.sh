@@ -84,7 +84,13 @@ wait_for alpha
 mux send-keys Space
 wait_for 'Fixture lyrics'
 "$panel" --remote status | python3 -c 'import json, sys; assert json.load(sys.stdin)["PlaybackStatus"] == "Playing"'
+"$panel" --sleep 30 | grep -q '"sleep_seconds": 30'
+"$panel" --sleep 0 | grep -q '"sleep_seconds": 0'
 "$panel" --remote pause
+wait_for Dijeda
+"$panel" --remote play
+wait_for Memutar
+"$panel" --sleep 1 | grep -q '"sleep_seconds": 1'
 wait_for Dijeda
 "$panel" --remote play
 wait_for Memutar

@@ -355,13 +355,18 @@ def main(screen):
         panel.close()
 
 
-def remote(action):
+def remote(*message):
     try:
         with connect(start=False) as sock:
             sock.settimeout(3)
-            sock.sendall(encode("lyrics", False) + encode("remote", action))
+            sock.sendall(encode("lyrics", False) + encode(*message))
+            deadline = time.monotonic() + 3
             with sock.makefile("rb") as stream:
-                for line in iter(lambda: stream.readline(4 * 1024 * 1024 + 1), b""):
+                while (remaining := deadline - time.monotonic()) > 0:
+                    sock.settimeout(remaining)
+                    line = stream.readline(4 * 1024 * 1024 + 1)
+                    if not line:
+                        break
                     message = json.loads(line)
                     if message[0] != "remote":
                         continue
@@ -403,6 +408,7 @@ if __name__ == "__main__":
         source.add_argument("--desktop", action="store_true", help="Ikuti desktop, buka dengan tombol o")
         source.add_argument("--remote", choices=("status", *REMOTE), metavar="PERINTAH",
                             help="Kendalikan sesi aktif: status, play, pause, toggle, next, previous, stop")
+        source.add_argument("--sleep", type=int, metavar="DETIK", help="Jeda sesi sesudah DETIK. 0 membatalkan.")
         source.add_argument("--catalog-login", action="store_true", help="Izin baca katalog dengan PKCE")
         parser.add_argument("--jukebox", action="store_true", help="Pakai callback PKCE Alpi’s Jukebox")
         source.add_argument("--local", type=Path, metavar="FOLDER", help="Putar audio lokal tanpa GUI")
@@ -410,10 +416,14 @@ if __name__ == "__main__":
         opts = parser.parse_args()
         if opts.jukebox and not opts.catalog_login:
             parser.error("--jukebox memerlukan --catalog-login")
-        if opts.remote:
+        if opts.remote or opts.sleep is not None:
             if opts.keep_playing:
-                parser.error("--remote tidak menerima --keep-playing")
-            raise SystemExit(remote(opts.remote))
+                parser.error("--remote dan --sleep tidak menerima --keep-playing")
+            if opts.sleep is not None:
+                if not 0 <= opts.sleep <= 86400:
+                    parser.error("--sleep menerima 0 sampai 86400 detik")
+                raise SystemExit(remote("sleep", opts.sleep))
+            raise SystemExit(remote("remote", opts.remote))
         spotify = opts.spotify
         if not (opts.local or opts.desktop or opts.catalog_login or spotify):
             spotify = default_profile()

@@ -104,6 +104,7 @@ class Daemon:
         self.wave = Wave()
         self.wave_interval = performance_profile()[0]
         self.wave_timer = self.shutdown_timer = self.refresh_timer = self.lyric_timer = 0
+        self.sleep_timer = 0
         self.track = self.lyrics = self.snapshot = None
         self.lyric_cache = OrderedDict()
         self.prefetch_lyrics = config_value("lyrics-prefetch").lower() == "on"
@@ -220,6 +221,42 @@ class Daemon:
             self.wave.local = False
             self.wave.spotify_pid = None
 
+    def playback_control(self, action):
+        if self.backend:
+            self.backend.control(action)
+        elif self.bus:
+            sonora.call(self.bus, sonora.PLAYER, action)
+
+    def clear_sleep(self):
+        if self.sleep_timer:
+            GLib.source_remove(self.sleep_timer)
+            self.sleep_timer = 0
+
+    def sleep(self, client, seconds):
+        if not 0 <= seconds <= 86400:
+            client.send("remote", False, "Timer menerima 0 sampai 86400 detik")
+            return
+        if seconds and not self.snapshot[1]:
+            client.send("remote", False, NOT_RUNNING)
+            return
+        self.clear_sleep()
+        if seconds:
+            self.sleep_timer = GLib.timeout_add_seconds(seconds, self.sleep_elapsed)
+        client.send("remote", True, {"sleep_seconds": seconds})
+
+    def sleep_elapsed(self):
+        self.sleep_timer = 0
+        if not self.snapshot[1]:
+            return False
+        try:
+            self.playback_control("Pause")
+        except (GLib.Error, RuntimeError, OSError):
+            self.broadcast("notice", "Timer gagal menjeda Sonora")
+        else:
+            self.broadcast("notice", "Timer menjeda Sonora")
+        self.changed()
+        return False
+
     def remote(self, client, action):
         if action not in REMOTE and action != "status":
             client.send("remote", False, "Perintah remote tidak dikenal")
@@ -234,10 +271,7 @@ class Daemon:
             client.send("remote", True, state)
             return
         try:
-            if self.backend:
-                self.backend.control(REMOTE[action])
-            else:
-                sonora.call(self.bus, sonora.PLAYER, REMOTE[action])
+            self.playback_control(REMOTE[action])
         except (GLib.Error, RuntimeError, OSError):
             client.send("remote", False, "Sonora tidak menerima perintah")
         else:
@@ -247,6 +281,8 @@ class Daemon:
     def command(self, client, name, *args):
         if name == "remote" and len(args) == 1 and isinstance(args[0], str):
             self.remote(client, args[0])
+        elif name == "sleep" and len(args) == 1 and type(args[0]) is int:
+            self.sleep(client, args[0])
         elif name == "local":
             self.start_local(client, *args)
         elif name == "spotify" and len(args) == 2 and all(type(a) is bool for a in args):
@@ -283,10 +319,7 @@ class Daemon:
                 client.send("notice", "Sonora gagal dibuka")
         elif name == "control" and args[0] in ("PlayPause", "Next", "Previous"):
             try:
-                if self.backend:
-                    self.backend.control(args[0])
-                elif self.bus:
-                    sonora.call(self.bus, sonora.PLAYER, args[0])
+                self.playback_control(args[0])
                 self.changed()
             except (GLib.Error, RuntimeError, OSError):
                 self.changed()
@@ -492,6 +525,7 @@ class Daemon:
         try:
             self.loop.run()
         finally:
+            self.clear_sleep()
             for client in self.clients.copy():
                 client.close()
             for key in list(self.jobs):
