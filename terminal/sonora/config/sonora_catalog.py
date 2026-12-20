@@ -110,7 +110,7 @@ def cancellable_http(conn, cancelled):
         return
     from socket import SHUT_RDWR
 
-    # DNS, TCP and TLS setup still use the connection timeout. Retain the
+    # Connection setup still uses resolver and socket timeouts. Retain the
     # established socket even if HTTPResponse later takes its file handle.
     if cancelled.is_set():
         raise OSError("request cancelled")

@@ -70,6 +70,32 @@ Dalam skenario satu panel berspektrum, median CPU TUI menjadi 1,99% â†’ 1,16% â†
 
 I/O storage proses aplikasi teramati 0 byte pada jendela spektrum pendek. Berkas WAV dapat dilayani lewat page cache. Jaringan eksternal dan pemakaian cache Spotify tidak diukur pada fixture ini. Kolom `ERR` pada sampel graph menunjukkan nol untuk playback, sink dan capture di sembilan ulangan aktif. Stream playback bernegosiasi S16LE 2 kanal pada 48 kHz di ketiga varian. Stream monitor tetap 16 kHz. `ERR` menggabungkan xrun dan error PipeWire. Latensi tombol di tabel tidak mengukur latensi fisik DAC atau respons spektrum dari perubahan PCM yang sudah berjalan. [Manual pw-top](https://docs.pipewire.org/page_man_pw-top_1.html)
 
+### Konfirmasi branch dan profil
+
+Seri tambahan tiga pengulangan enam detik pada build dengan buffer penerima reusable memberi CPU satu panel berspektrum 5,98 / 6,48% pada baseline dan 3,82 / 3,82% pada kandidat Rust. PSS aktif pada seri tersebut 51.308 / 51.325 KiB dan 43.998 / 44.092 KiB. CPU dua panel 8,47 / 8,96% dan 5,80 / 5,96%. Seri ini berjalan bergantian, dengan probe endurance privat aktif di latar.
+
+Pada seri terpisah, tiga ulangan empat detik per profil, lirik sebelum visualizer dimuat memberi CPU 2,49 / 2,49% dan PSS 39.126 / 39.528 KiB pada baseline. Kandidat Balanced memberi 1,98 / 2,24% dan 40.299 / 40.427 KiB. Penghematan RAM worker Rust terlihat setelah visualizer digunakan.
+
+| Profil dengan Rust | CPU satu panel, % | CPU dua panel, % | Tombol spektrum hingga bar pertama, ms |
+| --- | ---: | ---: | ---: |
+| Eco | 2,73 / 2,73 | 4,72 / 4,95 | 413,9 / 536,0 |
+| Balanced | 3,48 / 4,23 | 6,22 / 6,45 | 328,1 / 329,5 |
+| Performance | 4,48 / 4,72 | 6,97 / 7,21 | 309,9 / 331,2 |
+
+### Ghostty dan tmux
+
+`--ghostty` menempelkan Ghostty 1.4.0 ke tmux melalui Xvfb dengan OpenGL software, artwork fixture dari repo, dan D-Bus privat tanpa aktivasi layanan. Tiga ulangan bergantian dengan tiga detik per skenario. CPU adalah persentase satu inti dan PSS memakai KiB. Biaya software renderer di bawah hanya berlaku pada lingkungan Xvfb ini.
+
+| Komponen, satu panel berspektrum | PSS baseline | PSS kandidat Rust | CPU baseline | CPU kandidat Rust |
+| --- | ---: | ---: | ---: | ---: |
+| Grup aplikasi | 50.588 / 50.738 | 43.420 / 43.499 | 5,27 / 5,57 | 3,59 / 3,96 |
+| Daemon | 36.939 / 37.081 | 29.008 / 29.059 | 2,96 / 3,60 | 1,98 / 2,31 |
+| TUI | 11.135 / 11.150 | 11.460 / 11.465 | 1,64 / 1,65 | 0,99 / 0,99 |
+| Helper visualizer | 2.518 / 2.533 | 2.949 / 2.985 | 0,33 / 0,66 | 0,65 / 0,66 |
+| tmux, server dan klien | 2.864 / 2.987 | 2.941 / 2.986 | 0,66 / 0,66 | 0,33 / 0,66 |
+| Ghostty | 251.808 / 252.113 | 251.875 / 252.000 | 60,89 / 82,23 | 53,87 / 56,16 |
+| Xvfb | 26.825 / 26.840 | 26.790 / 26.857 | 1,32 / 1,64 | 1,32 / 1,32 |
+
 ## Endurance dan memori
 
 Satu putaran 30 menit per varian, berganti trek tiap lima detik. Baseline 1.761 sampel dan kandidat Rust 1.760 sampel. Tiap versi melepas proses aplikasi, soket dan stream setelah panel menutup dan sesi dijeda. Jendela pengujian sebagian bertumpuk, kondisi swap dan pembagian halaman pustaka berubah. Kesimpulan endurance memakai tren masing-masing proses.
@@ -94,6 +120,7 @@ Perubahan akhir pada penerima frame Rust memakai satu buffer paket. Mikrobenchma
 - Smoke GStreamer memeriksa lirik LRC, pemilihan playlist, spektrum, MPRIS, klien bersamaan, remote, sleep timer, mulai tanpa TUI, pemutaran lanjutan setelah panel tutup, dan cleanup. TUI Eco + Rust lulus resize, crash daemon, reconnect, dan cleanup. Tes RSS/USS tambahan mengisolasi antrean dan parser di fixture.
 - [Fixture Soloist](../tests/sonora_soloist_lifecycle.py) menutup WebSocket dan membunuh proses backend pada dua sesi terpisah. Listener pengganti berhasil divalidasi sesuai PID; kedua sesi melepas proses dan soket. Ini menguji control plane loopback. Spotify produksi, gangguan WAN, codec provider, penggunaan cache audio aktual dan recovery audio yang sedang ditransmisikan memerlukan akun dan sesi uji terpisah.
 - `--remote diagnostics` diuji pada null sink untuk format, sample rate, kanal, sink, periode buffer dan counter xrun/error. Periode buffer dihitung dari quantum dibagi rate. Uji pemulihan lokal mengembalikan posisi dan lagu setelah daemon keluar. Statistik opt-in diuji setelah pemutaran, jeda dan restart.
+- Suite penuh lulus 78 tes dalam namespace PID privat. Dua eksekusi suite di host menemui race `ProcessLookupError` pada tes timeout proses Pinfetch. Tes Pinfetch itu lulus dalam tiga ulangan mandiri pada baseline, dan suite baseline 64/64 lulus. Modul Pinfetch berada di luar perubahan ini.
 - Unit DSP Rust memvalidasi ring wrap, FFT stereo berlawanan fase dan lokasi puncak. Tes Python membandingkan smoothing dan posisi band Rust/Python. Tes rendering membandingkan sel render incremental dengan repaint referensi.
 - Existing binary Soloist pada host tetap menjalankan sesi pengguna. Tidak ada katalog, profil Flatpak, pairing atau token yang dipakai pengujian baru. Isolasi aktual untuk fixture Soloist dapat dijalankan dengan `bwrap --unshare-pid --unshare-net --ro-bind / / --bind /tmp /tmp --proc /proc --dev-bind /dev /dev --die-with-parent dbus-run-session -- /usr/bin/python3 tests/sonora_soloist_lifecycle.py`.
 - Reproduksi seri pendek dengan `/usr/bin/python3 tests/sonora_perf.py --repo /jalur/checkout --seconds 6 --audio-graph`. Tambahkan `--native /jalur/sonora-wave` untuk mewajibkan helper Rust. Untuk endurance tambahkan `--seconds 1800 --endurance /jalur/sampel.jsonl`. Uji tambahan tersedia lewat `--resize-check` dan `--crash-check`. Runner membuat null sink privat. Probe allocator GStreamer dapat diulang dengan `SONORA_MEMORY_SECONDS=600 bash tests/sonora_local_smoke.sh`.
@@ -104,7 +131,7 @@ Perubahan akhir pada penerima frame Rust memakai satu buffer paket. Mikrobenchma
 2. Pertahankan ncurses selama bagian rendering yang tersisa masih kecil. Evaluasi Ratatui dan Crossterm jika profiling Ghostty atau banyak panel menunjukkan biaya lebih besar. Ulangi uji artwork, Unicode, resize, dan hit targets.
 3. Pertahankan IPC Unix JSON selama latensi dan biaya per panel kecil. Pertimbangkan Serde untuk payload yang terbukti dominan. Catat backpressure dan latency pada panel tersuspensi sebelum mengganti format wire.
 4. Pertahankan loop GLib untuk berbagi callback MPRIS, GStreamer dan Soup. Ukur biaya MPRIS/IPC secara terisolasi sebelum menambah zbus atau Tokio.
-5. Isolasi retensi jalur playback dan jalankan endurance produksi. Pada profil terpisah, ukur artwork, LRCLIB, TLS dan GStreamer. Pembatalan lirik meniadakan hasil yang sudah kedaluwarsa; koneksi HTTP sinkron yang sudah menunggu I/O dapat berjalan sampai timeout. Checkpoint lokal dan statistik opsional menyimpan data SQLite secara lokal. Last.fm dan unit systemd menjadi tahap terpisah setelah lifecycle tervalidasi pada sesi panjang.
+5. Isolasi retensi jalur playback dan jalankan endurance produksi. Pada profil terpisah, ukur artwork, LRCLIB, TLS dan GStreamer. Pembatalan lirik memutus soket HTTP yang sudah terbentuk saat trek berganti atau pelanggan terakhir melepas lirik. DNS dan pembentukan koneksi masih mengikuti timeout resolver dan soket. [Gio.Cancellable](https://docs.gtk.org/gio/method.Cancellable.connect.html) Checkpoint lokal dan statistik opsional menyimpan data SQLite secara lokal. Last.fm dan unit systemd menjadi tahap terpisah setelah lifecycle tervalidasi pada sesi panjang.
 
 ## Rollback
 
