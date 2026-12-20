@@ -118,6 +118,21 @@ class Soloist(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             p.play("file:///etc/hosts")
 
+    def test_queue_drops_unused_provider_payload(self):
+        import weakref
+
+        class Detail:
+            pass
+
+        player = self.player
+        player.active = True
+        detail = Detail()
+        ref = weakref.ref(detail)
+        player.event(dict(type="queue_changed", upcoming=[dict(item=dict(item(), detail=detail))]))
+        del detail
+        self.assertIsNone(ref())
+        self.assertEqual(player.choices("song", "")[0].link, TRACK)
+
     def test_links_and_image_host(self):
         self.assertEqual(solo.uri("https://open.spotify.com/track/"+"A"*22+"?si=ignored"), TRACK)
         self.assertIsNone(solo.uri("https://invalid.example/track/"+"A"*22))

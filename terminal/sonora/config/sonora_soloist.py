@@ -95,7 +95,7 @@ class Player:
         self.changed, self.notice, self.failed = changed, notice, failed
         self.closed = self.active = self.logged_in = False
         self.status, self.note = "Stopped", "Menghubungkan Soloist…"
-        self.meta, self.options, self.upcoming = {}, {}, []
+        self.meta, self.options, self.upcoming = {}, {}, ()
         self.position = self.volume = 0
         self.stamp = time.monotonic()
         self.resume = False
@@ -203,7 +203,7 @@ class Player:
             was_active = self.active
             self.active = self.logged_in and msg.get("is_active", self.active) is True
             if not self.active:
-                self.meta, self.upcoming, self.status = {}, [], "Stopped"
+                self.meta, self.upcoming, self.status = {}, (), "Stopped"
                 self.position = 0
                 self.set_cover(None)
             elif not was_active:
@@ -219,7 +219,13 @@ class Player:
                 self.changed()
             return
         if kind == "queue_changed":
-            self.upcoming = [entry["item"] for entry in msg["upcoming"][:100] if entry.get("item")]
+            choices = []
+            for entry in msg["upcoming"][:100]:
+                meta, _ = metadata(entry.get("item") or {})
+                if meta:
+                    choices.append(sonora.Choice(meta["xesam:title"], ", ".join(meta["xesam:artist"]),
+                                                 meta["xesam:url"]))
+            self.upcoming = tuple(choices)
             return
         if kind in ("track_changed", "playback_state"):
             self.meta, cover = metadata(msg.get("item") or {})
@@ -278,12 +284,7 @@ class Player:
 
     def choices(self, mode, query, cancelled=None):
         if not query and mode == "song":
-            results = []
-            for item in self.upcoming:
-                m, _ = metadata(item)
-                if m:
-                    results.append(sonora.Choice(m["xesam:title"], ", ".join(m["xesam:artist"]), m["xesam:url"]))
-            return results
+            return self.upcoming
         link = uri(query)
         if link:
             return [sonora.Choice(link, "Spotify", link)]
