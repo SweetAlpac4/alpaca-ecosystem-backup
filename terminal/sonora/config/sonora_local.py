@@ -60,9 +60,10 @@ def parse_lyrics(lines):
 
 class Library:
     """A bounded directory snapshot. Only known regular files can enter the queue."""
-    def __init__(self, root, recursive=False):
+    def __init__(self, root, recursive=False, fuzzy=False):
         self.root = Path(root).resolve(strict=True)
         self.recursive = recursive
+        self.fuzzy = fuzzy
         tracks, playlists = [], []
         for item in self.files():
             ext = item.suffix.lower()
@@ -91,8 +92,25 @@ class Library:
     def choices(self, mode, query, cancelled=None):
         items = self.playlists if mode == "playlist" else (
             self.tracks if query else self.queue[self.index + 1:])
-        return [Choice(item.stem, self.root.name, item.as_uri()) for item in items
-                if query.casefold() in item.stem.casefold()]
+        needle = query.casefold()
+        matches = [item for item in items if needle in item.stem.casefold()]
+        if not matches and self.fuzzy and 3 <= len(needle) <= 200:
+            matches = self.closest(items, needle, cancelled)
+        return [Choice(item.stem, self.root.name, item.as_uri()) for item in matches]
+
+    @staticmethod
+    def closest(items, needle, cancelled):
+        from difflib import SequenceMatcher
+        scores = []
+        compare = SequenceMatcher(None, needle, autojunk=False)
+        for path in items:
+            if cancelled and cancelled.is_set():
+                return []
+            compare.set_seq2(path.stem.casefold())
+            if compare.quick_ratio() >= .65 and (score := compare.ratio()) >= .65:
+                scores.append((score, path))
+        scores.sort(key=lambda hit: (-hit[0], hit[1]))
+        return [path for _, path in scores[:30]]
 
     def select(self, link):
         item = self.known.get(link)
@@ -122,7 +140,8 @@ class Player:
     lyrics = staticmethod(lyrics)
 
     def __init__(self, root, keep, changed, notice):
-        self.library = Library(root, recursive=config_value("library-recursive") == "on")
+        self.library = Library(root, recursive=config_value("library-recursive") == "on",
+                               fuzzy=config_value("library-fuzzy") == "on")
         self.choices = self.library.choices
         import gi
         gi.require_version("Gst", "1.0")

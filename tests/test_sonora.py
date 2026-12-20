@@ -153,6 +153,18 @@ class LocalFiles(unittest.TestCase):
         library.select(playlist.as_uri())
         self.assertEqual(library.queue, [song, self.second])
 
+    def test_fuzzy_local_search_preserves_exact_priority_and_cancels(self):
+        from threading import Event
+        another = self.root / "firts song.wav"
+        another.touch()
+        library = self.local.Library(self.root, fuzzy=True)
+        self.assertEqual([hit.link for hit in library.choices("song", "first")], [self.first.as_uri()])
+        self.assertEqual(library.choices("song", "fisrt song")[0].link, self.first.as_uri())
+        self.assertEqual(self.local.Library(self.root).choices("song", "fisrt song"), [])
+        stop = Event()
+        stop.set()
+        self.assertEqual(library.choices("song", "fisrt song", stop), [])
+
     def test_synced_lyrics_and_cover(self):
         lrc = self.first.with_suffix(".lrc")
         lrc.write_text("[ti:Title]\n[00:04.50][00:01.02]one\n[00:02.009]two")
