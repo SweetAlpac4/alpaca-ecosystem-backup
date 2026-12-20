@@ -415,7 +415,7 @@ if __name__ == "__main__":
                             help="Soloist dengan pairing Sonora Flatpak yang sudah ditutup")
         source.add_argument("--desktop", action="store_true", help="Ikuti desktop, buka dengan tombol o")
         source.add_argument("--remote", choices=("status", "diagnostics", *REMOTE), metavar="PERINTAH",
-                            help="Kendalikan atau baca status dan diagnostik sesi aktif")
+                            help="Sesi aktif: status, diagnostics, " + ", ".join(REMOTE))
         source.add_argument("--listening-stats", action="store_true", help="Baca statistik lokal dalam JSON")
         source.add_argument("--sleep", type=int, metavar="DETIK", help="Jeda sesi sesudah DETIK. 0 membatalkan.")
         source.add_argument("--catalog-login", action="store_true", help="Izin baca katalog dengan PKCE")

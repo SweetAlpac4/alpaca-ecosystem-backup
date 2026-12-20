@@ -11,7 +11,8 @@ import time
 
 from gi.repository import Gio, GLib, GLibUnix
 import sonora
-from sonora_ipc import NOT_RUNNING, REMOTE, config_value, encode, performance_profile
+from sonora_ipc import (MODE_ACTIONS, NOT_RUNNING, REMOTE, config_value, encode,
+                        performance_profile, playback_modes)
 from sonora_wave import Wave
 
 BUS_NAME = "org.mpris.MediaPlayer2.sonora"
@@ -116,6 +117,7 @@ class Daemon:
         self.wave_timer = self.shutdown_timer = self.refresh_timer = self.lyric_timer = 0
         self.sleep_timer = 0
         self.track = self.lyrics = self.snapshot = None
+        self.modes = None
         self.lyric_cache = OrderedDict()
         self.prefetch_lyrics = config_value("lyrics-prefetch").lower() == "on"
         self.listening = None
@@ -150,6 +152,7 @@ class Daemon:
         client = Client(self, sock)
         self.clients.add(client)
         client.send(*self.snapshot)
+        client.send(*self.modes)
         if self.lyrics:
             client.send(*self.lyrics)
         else:
@@ -240,6 +243,16 @@ class Daemon:
     def playback_control(self, action):
         if self.backend:
             self.backend.control(action)
+        elif action in MODE_ACTIONS:
+            _, source, shuffle, loop = self.modes
+            if not self.bus or source != "desktop" or shuffle is None or loop is None:
+                raise RuntimeError("Mode putar tidak tersedia")
+            new_shuffle, new_loop = playback_modes(action, shuffle, loop)
+            for name, signature, value, old in (("Shuffle", "b", new_shuffle, shuffle),
+                                                ("LoopStatus", "s", new_loop, loop)):
+                if value != old:
+                    params = GLib.Variant("(ssv)", (sonora.PLAYER, name, GLib.Variant(signature, value)))
+                    sonora.call(self.bus, "org.freedesktop.DBus.Properties", "Set", params)
         elif self.bus:
             sonora.call(self.bus, sonora.PLAYER, action)
 
@@ -292,7 +305,7 @@ class Daemon:
         if action == "status":
             state = self.backend.snapshot() if self.backend else {
                 "PlaybackStatus": self.snapshot[3], "Position": self.snapshot[4],
-                "Metadata": self.snapshot[5]}
+                "Metadata": self.snapshot[5], "Shuffle": self.modes[2], "LoopStatus": self.modes[3]}
             client.send("remote", True, state)
             return
         try:
@@ -350,7 +363,8 @@ class Daemon:
                 client.send("notice", "Membuka Sonora…")
             except GLib.Error:
                 client.send("notice", "Sonora gagal dibuka")
-        elif name == "control" and args[0] in ("PlayPause", "Next", "Previous"):
+        elif name == "control" and len(args) == 1 and (
+                args[0] in ("PlayPause", "Next", "Previous") or args[0] in MODE_ACTIONS):
             try:
                 self.playback_control(args[0])
                 self.changed()
@@ -362,13 +376,17 @@ class Daemon:
         elif name == "choices" and args[1] in ("song", "playlist"):
             choices = self.backend.choices if self.backend else sonora.choices
             self.submit((client, name), args[0], choices, *args[1:])
-        elif name == "play":
+        elif name == "play" and len(args) in (2, 3):
             choice = sonora.Choice(**args[1])
+            mode = args[2] if len(args) == 3 else None
+            if mode is not None and (not self.backend or mode not in ("Sequential", "ShuffleOn")):
+                client.send(name, args[0], "Mode playlist tidak tersedia", None)
+                return
             if self.backend:
                 try:
-                    self.backend.play(choice.link)
+                    self.backend.play(choice.link, mode)
                 except (RuntimeError, OSError, GLib.Error):
-                    client.send(name, args[0], "Gagal memutar pilihan lokal", None)
+                    client.send(name, args[0], "Gagal memutar pilihan", None)
                     self.changed()
                 else:
                     client.send(name, args[0], "", None)
@@ -557,6 +575,14 @@ class Daemon:
         if not self.snapshot or self.playing or snapshot[:-1] != self.snapshot[:-1]:
             self.snapshot = snapshot
             self.broadcast(*snapshot)
+        # Separate event keeps the legacy status tuple stable, including its timestamp.
+        source = "desktop" if state is not None else None
+        if self.backend:
+            source = "spotify" if getattr(self.backend, "spotify", False) else "local"
+        modes = ("modes", source, data.get("Shuffle"), data.get("LoopStatus"))
+        if modes != self.modes:
+            self.modes = modes
+            self.broadcast(*modes)
         if track != self.track:
             if self.backend and self.track and track[0] != self.track[0] and not self.wave.spotify_pid:
                 self.wave.stream_changed()

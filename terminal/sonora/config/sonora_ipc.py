@@ -15,7 +15,7 @@ MODE_COMMANDS = {"shuffle": "Shuffle", "shuffle-on": "ShuffleOn", "shuffle-off":
                  "repeat-one": "RepeatOne", "sequential": "Sequential"}
 MODE_ACTIONS = frozenset(MODE_COMMANDS.values())
 REMOTE = {"play": "Play", "pause": "Pause", "toggle": "PlayPause",
-          "next": "Next", "previous": "Previous", "stop": "Stop"}
+          "next": "Next", "previous": "Previous", "stop": "Stop", **MODE_COMMANDS}
 
 
 def playback_modes(command, shuffle, loop):
