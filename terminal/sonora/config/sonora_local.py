@@ -1,8 +1,10 @@
 """Optional, audio-only playback of a user-selected local music folder."""
+import os
 from pathlib import Path
 import re
 
 from sonora import Choice
+from sonora_ipc import config_value
 
 AUDIO = {".wav", ".flac", ".ogg", ".opus", ".mp3", ".m4a", ".aac", ".oga"}
 PLAYLIST = {".m3u", ".m3u8"}
@@ -58,10 +60,11 @@ def parse_lyrics(lines):
 
 class Library:
     """A bounded directory snapshot. Only known regular files can enter the queue."""
-    def __init__(self, root):
+    def __init__(self, root, recursive=False):
         self.root = Path(root).resolve(strict=True)
+        self.recursive = recursive
         tracks, playlists = [], []
-        for item in self.root.iterdir():
+        for item in self.files():
             ext = item.suffix.lower()
             if ext in AUDIO | PLAYLIST and not item.is_symlink() and item.is_file():
                 (tracks if ext in AUDIO else playlists).append(item)
@@ -74,6 +77,16 @@ class Library:
         self.queue = self.tracks
         self.index = 0
         self.known = {p.as_uri(): p for p in tracks + playlists}
+
+    def files(self):
+        if not self.recursive:
+            yield from self.root.iterdir()
+            return
+        for count, (folder, _, names) in enumerate(os.walk(self.root), 1):
+            if count > LIMIT:
+                raise RuntimeError("Pilih pustaka dengan maksimal 4096 folder")
+            path = Path(folder)
+            yield from (path / name for name in names)
 
     def choices(self, mode, query, cancelled=None):
         items = self.playlists if mode == "playlist" else (
@@ -89,7 +102,9 @@ class Library:
             tracks = []
             for line in read_text(item):
                 if line.strip() and not line.startswith("#"):
-                    path = self.root / line.strip()
+                    path = item.parent / line.strip()
+                    if self.recursive:
+                        path = Path(os.path.normpath(path))
                     if path.suffix.lower() in AUDIO and path.as_uri() in self.known:
                         tracks.append(path)
                     if len(tracks) > LIMIT:
@@ -107,7 +122,7 @@ class Player:
     lyrics = staticmethod(lyrics)
 
     def __init__(self, root, keep, changed, notice):
-        self.library = Library(root)
+        self.library = Library(root, recursive=config_value("library-recursive") == "on")
         self.choices = self.library.choices
         import gi
         gi.require_version("Gst", "1.0")
@@ -138,7 +153,8 @@ class Player:
     def load(self):
         self.stop()
         path = self.library.queue[self.library.index]
-        if path.is_symlink() or not path.is_file():
+        if (path.is_symlink() or not path.is_file()
+                or not path.resolve().is_relative_to(self.library.root)):
             raise RuntimeError("Berkas lokal tidak tersedia")
         self.pipeline.set_property("uri", path.as_uri())
         self.serial += 1

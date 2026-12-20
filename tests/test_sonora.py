@@ -139,6 +139,20 @@ class LocalFiles(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             library.select("file:///outside.wav")
 
+    def test_recursive_library_is_opt_in_and_playlists_use_their_folder(self):
+        nested = self.root / "artist" / "album"
+        nested.mkdir(parents=True)
+        song = nested / "third.opus"
+        song.touch()
+        playlist = nested / "mix.m3u"
+        playlist.write_text("third.opus\n../../other.flac\n../../../outside.mp3\n")
+        (self.root / "alias").symlink_to(nested, target_is_directory=True)
+        self.assertEqual(self.local.Library(self.root).choices("song", "third"), [])
+        library = self.local.Library(self.root, recursive=True)
+        self.assertEqual([row.link for row in library.choices("song", "third")], [song.as_uri()])
+        library.select(playlist.as_uri())
+        self.assertEqual(library.queue, [song, self.second])
+
     def test_synced_lyrics_and_cover(self):
         lrc = self.first.with_suffix(".lrc")
         lrc.write_text("[ti:Title]\n[00:04.50][00:01.02]one\n[00:02.009]two")
