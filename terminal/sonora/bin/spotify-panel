@@ -355,12 +355,12 @@ def main(screen):
         panel.close()
 
 
-def remote(*message, start=False):
+def remote(*message_request, start=False):
     try:
         timeout = 8 if start else 3
         with connect(start=start) as sock:
             sock.settimeout(timeout)
-            sock.sendall(encode("lyrics", False) + encode(*message))
+            sock.sendall(encode("lyrics", False) + encode(*message_request))
             deadline = time.monotonic() + timeout
             with sock.makefile("rb") as stream:
                 while (remaining := deadline - time.monotonic()) > 0:
@@ -375,6 +375,13 @@ def remote(*message, start=False):
                     if not ok:
                         print(result, file=sys.stderr)
                         return 1
+                    if message_request == ("remote", "diagnostics"):
+                        from sonora_audio import diagnostics
+                        try:
+                            result = diagnostics(*result)
+                        except RuntimeError as error:
+                            print(error, file=sys.stderr)
+                            return 1
                     if result is not None:
                         print(json.dumps(result, ensure_ascii=False))
                     return 0
@@ -407,8 +414,8 @@ if __name__ == "__main__":
         source.add_argument("--spotify-sonora", action="store_const", const="sonora", dest="spotify",
                             help="Soloist dengan pairing Sonora Flatpak yang sudah ditutup")
         source.add_argument("--desktop", action="store_true", help="Ikuti desktop, buka dengan tombol o")
-        source.add_argument("--remote", choices=("status", *REMOTE), metavar="PERINTAH",
-                            help="Kendalikan sesi aktif: status, play, pause, toggle, next, previous, stop")
+        source.add_argument("--remote", choices=("status", "diagnostics", *REMOTE), metavar="PERINTAH",
+                            help="Kendalikan atau baca status dan diagnostik sesi aktif")
         source.add_argument("--listening-stats", action="store_true", help="Baca statistik lokal dalam JSON")
         source.add_argument("--sleep", type=int, metavar="DETIK", help="Jeda sesi sesudah DETIK. 0 membatalkan.")
         source.add_argument("--catalog-login", action="store_true", help="Izin baca katalog dengan PKCE")

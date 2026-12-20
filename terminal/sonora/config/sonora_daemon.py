@@ -264,11 +264,20 @@ class Daemon:
         return False
 
     def remote(self, client, action):
-        if action not in REMOTE and action != "status":
+        if action not in REMOTE and action not in ("status", "diagnostics"):
             client.send("remote", False, "Perintah remote tidak dikenal")
             return
         if not (self.backend or self.snapshot[1]):
             client.send("remote", False, NOT_RUNNING)
+            return
+        if action == "diagnostics":
+            if getattr(self.backend, "spotify", False):
+                source = "spotify", self.backend.process.pid
+            elif self.backend:
+                source = "local", os.getpid()
+            else:
+                source = "desktop", None
+            client.send("remote", True, source)
             return
         if action == "status":
             state = self.backend.snapshot() if self.backend else {

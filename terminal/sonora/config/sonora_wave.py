@@ -104,27 +104,36 @@ class NativeWave:
 
 
 
-def _sonora_serial(local=False, spotify_pid=None):
-    result = subprocess.run([*PARENT_DEATH, "pw-dump", "-N"], stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, timeout=2, check=True)
-    for node in json.loads(result.stdout):
+def playback_nodes(nodes, local_pid=None, spotify_pid=None):
+    for node in nodes:
         if node.get("type") != "PipeWire:Interface:Node":
             continue
         info = node.get("info") or {}
         props = info.get("props", {})
-        if props.get("media.class") != "Stream/Output/Audio" or info.get("state") != "running":
+        if props.get("media.class") != "Stream/Output/Audio":
             continue
         binary = props.get("application.process.binary", "").casefold()
         app = props.get("application.name", "").casefold()
         name = props.get("node.name", "").casefold()
         soloist = (binary, app, name) == ("soloist", "spotify", "spotify")
-        matches = soloist or binary == "sonora" or app == "sonora" or name == "sonora"
-        if local:
-            matches = app == "alpaca sonora" and str(props.get("application.process.id")) == str(os.getpid())
-        if spotify_pid:
-            matches = binary == "soloist" and str(props.get("application.process.id")) == str(spotify_pid)
+        pid = str(props.get("application.process.id"))
+        if local_pid:
+            matches = app == "alpaca sonora" and pid == str(local_pid)
+        elif spotify_pid:
+            matches = binary == "soloist" and pid == str(spotify_pid)
+        else:
+            matches = soloist or "sonora" in (binary, app, name)
         if matches:
-            serial = int(props.get("object.serial", 0))
+            yield node
+
+
+def _sonora_serial(local=False, spotify_pid=None):
+    result = subprocess.run([*PARENT_DEATH, "pw-dump", "-N"], stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, timeout=2, check=True)
+    nodes = playback_nodes(json.loads(result.stdout), os.getpid() if local else None, spotify_pid)
+    for node in nodes:
+        if node["info"].get("state") == "running":
+            serial = int(node["info"]["props"].get("object.serial", 0))
             if serial > 0:
                 return serial
     return None
