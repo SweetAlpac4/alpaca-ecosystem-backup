@@ -155,3 +155,13 @@ alpaca-feed
 ```
 
 Nama lama `--only alpaca-feed` tetap berlaku. Restore standar tidak mengakses jaringan dan mempertahankan instalasi yang ada. Peluncur baru mengunduh revisi yang dipatok dan membangun dua binary saat pertama dibuka. Lihat [panduan revisi dan mode lokal](apps/alpaca-feed/README.md).
+
+## Alpaca Splash
+
+[Alpaca Splash](apps/alpaca-splash/#bahasa-indonesia) memerlukan GNOME Shell 50 dan perintah `gnome-extensions` untuk aktivasi. Proyek menguji ekstensi di Ubuntu 26.04.1 dengan GNOME Shell 50.1 pada Wayland. Git dan Python 3.11+ cukup untuk menjalankan restore. Gunakan jaringan untuk mengambil revisi dari repo Alpaca Splash atau siapkan checkout Git lokal yang berisi revisi tersebut untuk pemulihan luring.
+
+```sh
+gnome-shell --version
+./restore.py --only alpaca-splash --install-deps
+gnome-extensions enable alpaca-splash@alpaca.web.id
+```

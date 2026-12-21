@@ -30,7 +30,7 @@ APPS = {
     "ladybird": "Tab baru Rosé Pine, sinkronisasi Ghostty dan tombol jendela ala macOS",
     "zapfast": "Palet Ghostty Rosé Pine Moon dan wallpaper Kucing dan Kota untuk ZapFast",
     "alpaca-feed": "Alpaca Git dan Feed dari repo privat (alias alpaca-git)",
-    "alpaca-splash": "Splash startup Mayrell opsional untuk GNOME Shell 50",
+    "alpaca-splash": "Splash startup Mayrell untuk GNOME Shell 50 dari repo terpisah",
 }
 COMPONENTS = {**TERMINAL, **APPS}
 GROUPS = {"terminal": TERMINAL, "apps": APPS}
@@ -110,7 +110,12 @@ def plan(selected, args, home):
     if "ramtop" in selected and not args.home:
         print("Ramtop mendaftarkan Ctrl+Alt+M jika tersedia di sesi GNOME.")
     if "alpaca-splash" in selected:
-        print("Alpaca Splash dipasang tanpa aktivasi. Untuk restore luring, set ALPACA_SPLASH_SOURCE.")
+        if args.alpaca_splash_rev:
+            command += ["--alpaca-splash-rev", args.alpaca_splash_rev]
+        if args.install_deps or os.environ.get("ALPACA_SPLASH_SOURCE"):
+            print("Aktifkan Alpaca Splash lewat GNOME Extensions setelah pemasangan.")
+        else:
+            print("Alpaca Splash akan dilewati. Gunakan --install-deps atau set ALPACA_SPLASH_SOURCE.")
     if "alpaca-feed" in selected and args.alpaca_git_rev:
         command += ["--alpaca-git-rev", args.alpaca_git_rev]
     if args.home:
@@ -119,7 +124,7 @@ def plan(selected, args, home):
         command.append("--install-deps")
         online = [app for app in ("web", "nonton", "alpaca-feed", "alpaca-splash") if app in selected]
         if online:
-            print(f"Dependensi untuk {', '.join(online)} dapat diunduh melalui jaringan.")
+            print(f"Sumber atau dependensi untuk {', '.join(online)} dapat diunduh melalui jaringan.")
     if args.dry_run or args.pick:
         print("\nPerintah pemasangan")
         print(shlex.join(command))
@@ -254,6 +259,8 @@ def main():
                         help="Izinkan pemasangan dependensi aplikasi melalui jaringan")
     parser.add_argument("--alpaca-git-rev", metavar="REV", default=os.environ.get("ALPACA_GIT_REV"),
                         help="SHA, tag atau branch Alpaca Git yang dipercaya")
+    parser.add_argument("--alpaca-splash-rev", metavar="REV", default=os.environ.get("ALPACA_SPLASH_REV"),
+                        help="SHA, tag atau branch Alpaca Splash yang dipercaya")
     parser.add_argument("--home", type=Path,
                         help="Pulihkan ke direktori lain untuk uji coba")
     args = parser.parse_args()
@@ -309,6 +316,8 @@ def main():
         command = [sys.executable, "-B", str(ROOT / "apps" / app / "install.py")]
         if app == "alpaca-feed" and args.alpaca_git_rev:
             command.extend(["--rev", args.alpaca_git_rev])
+        if app == "alpaca-splash" and args.alpaca_splash_rev:
+            command.extend(["--rev", args.alpaca_splash_rev])
         if args.home:
             command.extend(["--home", str(home)])
         if args.install_deps:

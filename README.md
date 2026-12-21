@@ -6,7 +6,7 @@
 
 This is the Linux terminal setup I use every day. In Ghostty, Pinfetch shows system information at the top, Sonora plays music on the right, and a small city appears when the prompt on the left is idle. There are cats in all three panes.
 
-When moving to another laptop, choose from **14 modules**. You can install just the Kota animation, set up all the panes, or bring over individual apps.
+When moving to another laptop, choose from **15 modules**. You can install just the Kota animation, set up all the panes, or bring over individual apps.
 
 [Gallery](#gallery) · [Move to a new laptop](#move-to-a-new-laptop) · [Included modules](#included-modules) · [System requirements](REQUIREMENTS.md) · [Shortcuts](#ghostty-shortcuts) · [Partial checkout](#partial-checkout) · [License and credits](#license-and-credits)
 
@@ -20,10 +20,10 @@ When moving to another laptop, choose from **14 modules**. You can install just 
 
 Click an image to see it at full size.
 
-| Alpaca Git | Alpaca Feed |
-| --- | --- |
-| [![Git status and commit history in a test worktree](docs/previews/alpaca-git.png)](docs/previews/alpaca-git.png) | [![Alpaca Feed timeline with articles and a preview pane](docs/previews/alpaca-feed.png)](docs/previews/alpaca-feed.png) |
-| Worktrees, staging, and history in Alpaca Mode. [Install or restore](apps/alpaca-feed/) | RSS, Atom, and GitHub activity. [Feed guide](https://github.com/SweetAlpac4/alpaca-git/blob/main/FEED.md) *(requires repository access)* |
+| Alpaca Git | Alpaca Feed | Alpaca Splash |
+| --- | --- | --- |
+| [![Git status and commit history in a test worktree](docs/previews/alpaca-git.png)](docs/previews/alpaca-git.png) | [![Alpaca Feed timeline with articles and a preview pane](docs/previews/alpaca-feed.png)](docs/previews/alpaca-feed.png) | [![Mayrell above green hills on the GNOME startup card](docs/previews/alpaca-splash.png)](docs/previews/alpaca-splash.png) |
+| Worktrees, staging, and history in Alpaca Mode. [Install or restore](apps/alpaca-feed/) | RSS, Atom, and GitHub activity. [Feed guide](https://github.com/SweetAlpac4/alpaca-git/blob/main/FEED.md) *(requires repository access)* | Mayrell greets you while an app starts. [Install or restore](apps/alpaca-splash/) · [Source repository](https://github.com/SweetAlpac4/alpaca-splash) |
 
 | Catur | Pintasan |
 | --- | --- |
@@ -69,7 +69,7 @@ Open a new tab after installation. If a command is unavailable, run `export PATH
 
 ### Included modules
 
-The `terminal` group covers modules 1–5, and `apps` covers modules 6–14. Select a module name for installation, configuration, and usage instructions.
+The `terminal` group covers modules 1–5, and `apps` covers modules 6–15. Select a module name for installation, configuration, and usage instructions.
 
 | No. | Module | Includes | Try after installing |
 |---|---|---|---|
@@ -87,7 +87,7 @@ The `terminal` group covers modules 1–5, and `apps` covers modules 6–14. Sel
 | 12 | [ladybird](apps/ladybird/) | Rosé Pine new tab, macOS-style controls, tab hibernation, and RAMtop integration | Close Ladybird, then run `ladybird-rose apply` and `ladybird-controls apply` |
 | 13 | [zapfast](apps/zapfast/) | Ghostty Rosé Pine Moon palette and Kucing dan Kota chat wallpaper | Quit ZapFast completely, run `./restore.py --only zapfast`, then reopen it |
 | 14 | [Alpaca Git and Feed](apps/alpaca-feed/) | GitHub workspace, LazyGit, RSS, and Atom from a separate private repository | `alpaca-git` or `alpaca-feed` |
-| 15 | [Alpaca Splash](apps/alpaca-splash/) | Optional Mayrell startup splash for GNOME Shell 50 | GNOME Extensions after activation |
+| 15 | [Alpaca Splash](apps/alpaca-splash/) | Optional Mayrell startup splash for GNOME Shell 50 from a separate repository | Enable **Alpaca Splash** in GNOME Extensions |
 
 To restore the Ladybird and RAMtop integration, run `./restore.py --only ladybird ramtop` and activate Ladybird as shown in the table. Right-click the cat icon to check RAM usage and configure automatic tab hibernation.
 
@@ -119,13 +119,14 @@ For the [three-pane session](terminal/pinfetch/#contoh-sesi-lengkap), install th
 | Catur and video player only | `./restore.py --only catur nonton` |
 | Full terminal setup with Mayrell | `./restore.py --only terminal mayrell` |
 | Both desktop app themes | `./restore.py --only ladybird zapfast` |
+| Alpaca Splash for GNOME | `./restore.py --only alpaca-splash --install-deps` |
 | Full terminal setup except the music pane | `./restore.py --only terminal --exclude sonora` |
 | Apps only | `./restore.py --only apps` |
 | Everything except WhatsApp and Web | `./restore.py --all --exclude wa web` |
 | All modules | `./restore.py --all` |
 | Test an installation in a temporary directory | `./restore.py --all --home "$(mktemp -d)"` |
 
-The `--only` and `--all` flags install the selection immediately. The standard restore runs offline once the module files are downloaded. The `--install-deps` flag lets Web, Nonton, and Alpaca Git download dependencies. An offline restore sets up a launcher that fetches Alpaca Git on first use and keeps any existing binaries. To fetch a specific revision immediately, run `./restore.py --only alpaca-git --alpaca-git-rev SHA --install-deps`. Install system packages and desktop apps separately.
+The `--only` and `--all` flags start restoring the selection immediately. The standard restore runs offline once the module files are downloaded. Pass `--install-deps` to let Web, Nonton, Alpaca Git, and Alpaca Splash fetch source or dependencies. An offline restore sets up a launcher that fetches Alpaca Git on first use and keeps any existing binaries. To fetch a specific Git revision immediately, run `./restore.py --only alpaca-git --alpaca-git-rev SHA --install-deps`. An offline restore skips Alpaca Splash unless `ALPACA_SPLASH_SOURCE` points to a local Git checkout. See the [Splash guide](apps/alpaca-splash/) for activation and revision selection. Install system packages and desktop apps separately.
 
 ### GNOME Software search
 
@@ -169,7 +170,7 @@ The [MIT license](LICENSE) covers SweetAlpac4's original code and documentation 
 
 Ini setup terminal Linux yang kupakai sehari-hari. Di Ghostty, Pinfetch menampilkan info sistem di atas, Sonora memutar musik di kanan, dan kota kecil muncul saat prompt di kiri menganggur. Ada kucing di ketiga panel.
 
-Saat pindah laptop, pilih sendiri dari **14 modul**. Kamu bisa mengambil animasi Kota saja, memasang semua panel, atau membawa aplikasi tertentu. Modul yang dilewati tetap seperti semula.
+Saat pindah laptop, pilih sendiri dari **15 modul**. Kamu bisa mengambil animasi Kota saja, memasang semua panel, atau membawa aplikasi tertentu. Modul yang dilewati tetap seperti semula.
 
 [Galeri](#galeri) · [Pindah laptop](#pindah-laptop) · [Isi backup](#isi-backup) · [Kebutuhan sistem](REQUIREMENTS.md) · [Pintasan](#pintasan-di-ghostty) · [Unduh sebagian](#unduh-sebagian-repo) · [Lisensi dan kredit](#lisensi-dan-kredit)
 
@@ -183,10 +184,10 @@ Saat pindah laptop, pilih sendiri dari **14 modul**. Kamu bisa mengambil animasi
 
 Klik gambar untuk membuka versi penuh.
 
-| Alpaca Git | Alpaca Feed |
-| --- | --- |
-| [![Status Git dan riwayat commit dari worktree uji](docs/previews/alpaca-git.png)](docs/previews/alpaca-git.png) | [![Timeline Alpaca Feed dengan artikel dan panel preview](docs/previews/alpaca-feed.png)](docs/previews/alpaca-feed.png) |
-| Worktree, staging dan riwayat di Alpaca Mode. [Pasang atau pulihkan](apps/alpaca-feed/#bahasa-indonesia) | RSS, Atom dan aktivitas GitHub. [Panduan Feed](https://github.com/SweetAlpac4/alpaca-git/blob/main/FEED.md#bahasa-indonesia) *(perlu akses repo)* |
+| Alpaca Git | Alpaca Feed | Alpaca Splash |
+| --- | --- | --- |
+| [![Status Git dan riwayat commit dari worktree uji](docs/previews/alpaca-git.png)](docs/previews/alpaca-git.png) | [![Timeline Alpaca Feed dengan artikel dan panel preview](docs/previews/alpaca-feed.png)](docs/previews/alpaca-feed.png) | [![Mayrell di atas bukit hijau pada kartu startup GNOME](docs/previews/alpaca-splash.png)](docs/previews/alpaca-splash.png) |
+| Worktree, staging dan riwayat di Alpaca Mode. [Pasang atau pulihkan](apps/alpaca-feed/#bahasa-indonesia) | RSS, Atom dan aktivitas GitHub. [Panduan Feed](https://github.com/SweetAlpac4/alpaca-git/blob/main/FEED.md#bahasa-indonesia) *(perlu akses repo)* | Mayrell menyambutmu saat aplikasi mulai dibuka. [Pasang atau pulihkan](apps/alpaca-splash/#bahasa-indonesia) · [Repo sumber](https://github.com/SweetAlpac4/alpaca-splash) |
 
 | Catur | Pintasan |
 | --- | --- |
@@ -232,7 +233,7 @@ Setelah pemasangan, buka tab baru. Jika perintah belum dikenali, jalankan `expor
 
 ### Isi backup
 
-Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–14. Klik nama modul untuk petunjuk pemasangan, pengaturan, dan pemakaian.
+Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–15. Klik nama modul untuk petunjuk pemasangan, pengaturan, dan pemakaian.
 
 | No. | Modul | Isi | Coba setelah pemasangan |
 |---|---|---|---|
@@ -250,7 +251,7 @@ Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–14. Klik nama mod
 | 12 | [ladybird](apps/ladybird/) | Tab baru Rosé Pine, tombol ala macOS, hibernasi tab dan integrasi RAMtop | Tutup Ladybird lalu jalankan `ladybird-rose apply` dan `ladybird-controls apply` |
 | 13 | [zapfast](apps/zapfast/) | Palet Ghostty Rosé Pine Moon dan wallpaper chat Kucing dan Kota | Keluar penuh dari ZapFast, jalankan `./restore.py --only zapfast`, lalu buka lagi |
 | 14 | [Alpaca Git dan Feed](apps/alpaca-feed/#bahasa-indonesia) | Workspace GitHub, LazyGit, RSS dan Atom dari repo privat terpisah | `alpaca-git` atau `alpaca-feed` |
-| 15 | [Alpaca Splash](apps/alpaca-splash/) | Splash startup Mayrell opsional untuk GNOME Shell 50 | GNOME Extensions setelah aktivasi |
+| 15 | [Alpaca Splash](apps/alpaca-splash/#bahasa-indonesia) | Splash startup Mayrell opsional untuk GNOME Shell 50 dari repo terpisah | Aktifkan **Alpaca Splash** lewat GNOME Extensions |
 
 Untuk memulihkan integrasi kedua aplikasi, jalankan `./restore.py --only ladybird ramtop` dan aktifkan Ladybird sesuai tabel. Klik kanan ikon kucing untuk melihat pemakaian RAM dan mengatur hibernasi otomatis.
 
@@ -282,13 +283,14 @@ Untuk [sesi tiga panel](terminal/pinfetch/#contoh-sesi-lengkap), siapkan [depend
 | Hanya Catur dan pemutar video | `./restore.py --only catur nonton` |
 | Terminal lengkap dengan Mayrell | `./restore.py --only terminal mayrell` |
 | Tema kedua aplikasi desktop | `./restore.py --only ladybird zapfast` |
+| Alpaca Splash untuk GNOME | `./restore.py --only alpaca-splash --install-deps` |
 | Seluruh tampilan terminal kecuali panel musik | `./restore.py --only terminal --exclude sonora` |
 | Aplikasi saja | `./restore.py --only apps` |
 | Semua kecuali WhatsApp dan Web | `./restore.py --all --exclude wa web` |
 | Seluruh modul | `./restore.py --all` |
 | Uji pemasangan ke folder sementara | `./restore.py --all --home "$(mktemp -d)"` |
 
-Perintah `--only` dan `--all` langsung memasang pilihan. Restore standar berjalan luring setelah berkas modul diunduh. Opsi `--install-deps` mengizinkan Web, Nonton dan Alpaca Git mengunduh dependensi. Restore luring menyiapkan peluncur untuk mengambil Alpaca Git saat pertama dipakai dan mempertahankan binary yang ada. Untuk mengambil revisi tertentu langsung, gunakan `./restore.py --only alpaca-git --alpaca-git-rev SHA --install-deps`. Siapkan paket sistem dan aplikasi desktop secara terpisah.
+Perintah `--only` dan `--all` langsung memulai pemulihan pilihan. Restore standar berjalan luring setelah berkas modul diunduh. Opsi `--install-deps` mengizinkan Web, Nonton, Alpaca Git dan Alpaca Splash mengunduh sumber atau dependensi. Restore luring menyiapkan peluncur untuk mengambil Alpaca Git saat pertama dipakai dan mempertahankan binary yang ada. Untuk mengambil revisi Alpaca Git tertentu langsung, gunakan `./restore.py --only alpaca-git --alpaca-git-rev SHA --install-deps`. Restore luring melewati Alpaca Splash kecuali `ALPACA_SPLASH_SOURCE` menunjuk ke checkout Git lokal. Lihat [panduan Splash](apps/alpaca-splash/#bahasa-indonesia) untuk aktivasi dan pemilihan revisi. Siapkan paket sistem dan aplikasi desktop secara terpisah.
 
 ### Pencarian GNOME Software
 
