@@ -30,6 +30,7 @@ APPS = {
     "ladybird": "Tab baru Rosé Pine, sinkronisasi Ghostty dan tombol jendela ala macOS",
     "zapfast": "Palet Ghostty Rosé Pine Moon dan wallpaper Kucing dan Kota untuk ZapFast",
     "alpaca-feed": "Alpaca Git dan Feed dari repo privat (alias alpaca-git)",
+    "alpaca-splash": "Splash startup Mayrell opsional untuk GNOME Shell 50",
 }
 COMPONENTS = {**TERMINAL, **APPS}
 GROUPS = {"terminal": TERMINAL, "apps": APPS}
@@ -108,13 +109,15 @@ def plan(selected, args, home):
         print("Keluar penuh dari ZapFast sebelum memulihkan tema.")
     if "ramtop" in selected and not args.home:
         print("Ramtop mendaftarkan Ctrl+Alt+M jika tersedia di sesi GNOME.")
+    if "alpaca-splash" in selected:
+        print("Alpaca Splash dipasang tanpa aktivasi. Untuk restore luring, set ALPACA_SPLASH_SOURCE.")
     if "alpaca-feed" in selected and args.alpaca_git_rev:
         command += ["--alpaca-git-rev", args.alpaca_git_rev]
     if args.home:
         command += ["--home", str(home)]
     if args.install_deps:
         command.append("--install-deps")
-        online = [app for app in ("web", "nonton", "alpaca-feed") if app in selected]
+        online = [app for app in ("web", "nonton", "alpaca-feed", "alpaca-splash") if app in selected]
         if online:
             print(f"Dependensi untuk {', '.join(online)} dapat diunduh melalui jaringan.")
     if args.dry_run or args.pick:

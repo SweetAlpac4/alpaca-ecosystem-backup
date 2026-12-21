@@ -87,6 +87,7 @@ The `terminal` group covers modules 1–5, and `apps` covers modules 6–14. Sel
 | 12 | [ladybird](apps/ladybird/) | Rosé Pine new tab, macOS-style controls, tab hibernation, and RAMtop integration | Close Ladybird, then run `ladybird-rose apply` and `ladybird-controls apply` |
 | 13 | [zapfast](apps/zapfast/) | Ghostty Rosé Pine Moon palette and Kucing dan Kota chat wallpaper | Quit ZapFast completely, run `./restore.py --only zapfast`, then reopen it |
 | 14 | [Alpaca Git and Feed](apps/alpaca-feed/) | GitHub workspace, LazyGit, RSS, and Atom from a separate private repository | `alpaca-git` or `alpaca-feed` |
+| 15 | [Alpaca Splash](apps/alpaca-splash/) | Optional Mayrell startup splash for GNOME Shell 50 | GNOME Extensions after activation |
 
 To restore the Ladybird and RAMtop integration, run `./restore.py --only ladybird ramtop` and activate Ladybird as shown in the table. Right-click the cat icon to check RAM usage and configure automatic tab hibernation.
 
@@ -249,6 +250,7 @@ Grup `terminal` berisi modul 1–5 dan `apps` berisi modul 6–14. Klik nama mod
 | 12 | [ladybird](apps/ladybird/) | Tab baru Rosé Pine, tombol ala macOS, hibernasi tab dan integrasi RAMtop | Tutup Ladybird lalu jalankan `ladybird-rose apply` dan `ladybird-controls apply` |
 | 13 | [zapfast](apps/zapfast/) | Palet Ghostty Rosé Pine Moon dan wallpaper chat Kucing dan Kota | Keluar penuh dari ZapFast, jalankan `./restore.py --only zapfast`, lalu buka lagi |
 | 14 | [Alpaca Git dan Feed](apps/alpaca-feed/#bahasa-indonesia) | Workspace GitHub, LazyGit, RSS dan Atom dari repo privat terpisah | `alpaca-git` atau `alpaca-feed` |
+| 15 | [Alpaca Splash](apps/alpaca-splash/) | Splash startup Mayrell opsional untuk GNOME Shell 50 | GNOME Extensions setelah aktivasi |
 
 Untuk memulihkan integrasi kedua aplikasi, jalankan `./restore.py --only ladybird ramtop` dan aktifkan Ladybird sesuai tabel. Klik kanan ikon kucing untuk melihat pemakaian RAM dan mengatur hibernasi otomatis.
 
