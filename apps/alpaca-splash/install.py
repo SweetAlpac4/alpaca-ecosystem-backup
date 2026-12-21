@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 SOURCE = "https://github.com/SweetAlpac4/alpaca-splash.git"
-REVISION = "a36c115db83032c568a8626b21e89768cb57c079"
+REVISION = "53d9f826af24226e7cfdf80620b0b9ccc4336613"
 
 
 def install(home, source, revision, config):
