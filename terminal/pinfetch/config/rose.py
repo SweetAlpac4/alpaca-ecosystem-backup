@@ -12,7 +12,7 @@ package_dir = str(Path.home() / ".local/share/kitty-pinfetch")
 if package_dir not in sys.path:
     sys.path.insert(0, package_dir)
 from pinfetch import children
-from pinfetch import config, ghostty, layout
+from pinfetch import config, ghostty, layout, terminal
 
 theme_file = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ghostty/auto/theme.ghostty"
 try:
@@ -89,14 +89,14 @@ def system_rows(data):
     hours, minutes = divmod(data.get("Uptime", {}).get("uptime", 0) // 60000, 60)
     uptime = f"{hours}h {minutes:02}m" if hours else f"{minutes}m"
     shell = Path(os.getenv("SHELL", "sh")).name
-    terminal = "Ghostty" if os.getenv("PINFETCH_GHOSTTY") else os.getenv("TERM_PROGRAM", "")
+    emulator = terminal.display_name()
     heading = f"{ROSE}󰌢  {BOLD}{getpass.getuser()}{RESET}"
     if model:
         heading += f"{RULE}  /  {TEXT}{model}"
     details = [
         ("", "OS", system),
         ("", "CPU", processor),
-        ("", "Shell", " · ".join(filter(None, (shell, terminal)))),
+        ("", "Shell", " · ".join(filter(None, (shell, emulator)))),
         ("󰥔", "Uptime", uptime if "Uptime" in data else "n/a"),
     ]
     return heading, [f"{SYSTEM_ICON}{icon}  {SOFT}{label:8}{TEXT}{value}" for icon, label, value in details]
