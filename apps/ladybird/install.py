@@ -1,8 +1,6 @@
 #!/usr/bin/python3
 """Salin tema Ladybird tanpa membuka profil atau mengaktifkan unit pengguna."""
 import argparse
-import hashlib
-import platform
 import shutil
 import tempfile
 from pathlib import Path
@@ -15,16 +13,9 @@ ASSETS = (
 )
 UNITS = ("ladybird-rose.path", "ladybird-rose.service", "ladybird-tab.socket", "ladybird-tab@.service")
 CONTROLS = (
-    "build.sh", "controls.cpp", "pressure.h", "sleep.h", "controls.json",
+    "build.sh", "controls.cpp", "pressure.h", "sleep.h", "controls.json", "manage.py",
     "chatgpt/manifest.json", "chatgpt/conversation.js", "chatgpt/conversation.css", "run",
 )
-PLUGIN = "plugins/generic/librosecontrols.so"
-# Only upgrade previous bundled builds. Keep locally rebuilt Qt plugins.
-PREVIOUS_PLUGINS = {
-    "042916c9ab38f4b35eaaebe0c82de6ece356892b5975a600be566e02a7ea24e6",
-    "cabdafa1ce1061a0bfc67df7da8859e4cc8a5dad7e1ec375c243f643f05a80da",
-    "b19f9165daaeab52cfa592f4faf8c3bf4415b933fa9bd1df536aed366d2296e8",
-}
 
 
 def restore(home):
@@ -32,12 +23,6 @@ def restore(home):
     files = {bin_dir / name: ROOT / name for name in ("ladybird-rose", "ladybird-controls")}
     controls = home / ".local/share/ladybird-rose/controls"
     files.update({controls / name: ROOT / "controls" / name for name in CONTROLS})
-    plugin = controls / PLUGIN
-    if platform.machine() == "x86_64" and (
-        not plugin.exists() or (plugin.resolve() == plugin and plugin.is_file()
-                                and hashlib.sha256(plugin.read_bytes()).hexdigest() in PREVIOUS_PLUGINS)
-    ):
-        files[plugin] = ROOT / "controls" / PLUGIN
     files.update({home / ".local/share/ladybird-rose" / name: ROOT / "rose" / name for name in ASSETS})
     files.update({home / ".config/systemd/user" / name: ROOT / "systemd" / name for name in UNITS})
     for target, source in files.items():
@@ -68,8 +53,7 @@ def restore(home):
             staged.chmod(mode)
             staged.replace(target)
     print("Tema sudah disalin. Tutup Ladybird lalu jalankan ~/.local/bin/ladybird-rose apply.")
-    if not (controls / PLUGIN).is_file():
-        print(f"Kompilasi plugin tombol dengan {controls / 'build.sh'} sebelum aktivasi.")
+    print("Periksa kompatibilitas dengan ~/.local/bin/ladybird-controls check.")
     print("Aktifkan tombol ala macOS dengan ~/.local/bin/ladybird-controls apply.")
 
 

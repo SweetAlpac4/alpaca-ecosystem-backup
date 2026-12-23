@@ -3,13 +3,12 @@ set -eu
 script="$HOME/.local/share/ladybird-rose/sync.py"
 case "${1:-status}" in
     apply)
+        /usr/bin/python3 -B "$script" render
         systemctl --user daemon-reload
         systemctl --user enable --now ladybird-rose.path ladybird-rose.service ladybird-tab.socket
         systemctl --user is-active --quiet ladybird-tab.socket
-        /usr/bin/python3 -B "$script" apply
         ;;
     rollback)
-        /usr/bin/python3 -B "$script" rollback
         systemctl --user disable --now ladybird-rose.path ladybird-rose.service ladybird-tab.socket
         ;;
     status)

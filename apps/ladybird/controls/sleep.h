@@ -36,15 +36,40 @@ inline Pressure sample(Pressure previous) {
     return pressure(previous, available, total);
 }
 
+inline bool temporaryProfile() {
+    return QCoreApplication::arguments().contains("--temporary-profile");
+}
+
+inline QStringList profileArguments() {
+    const auto args = QCoreApplication::arguments();
+    for (int i = 1; i < args.size() && args[i] != "--"; ++i) {
+        const auto &arg = args[i];
+        if ((arg == "--profile" || arg == "--profile-path") && i + 1 < args.size())
+            return {arg, args[i + 1]};
+        if (arg.startsWith("--profile=") || arg.startsWith("--profile-path="))
+            return {arg.section('=', 0, 0), arg.section('=', 1)};
+    }
+    return {};
+}
+
 inline int nativeMinutes() {
-    for (const auto &arg : QCoreApplication::arguments())
-        if (arg == "--temporary-profile" || arg == "--profile" || arg.startsWith("--profile="))
-            return 0;
-    QFile file(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-               + "/Ladybird/Profiles/default/Settings.json");
+    if (temporaryProfile()) return 0;
+    const auto profile = profileArguments();
+    auto directory = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+        + "/Ladybird/Profiles/" + (profile.isEmpty() ? QString("default") : profile.last());
+    if (!profile.isEmpty() && profile.first() == "--profile-path")
+        directory = profile.last() + "/config";
+    QFile file(directory + "/Settings.json");
     if (!file.open(QIODevice::ReadOnly)) return 0;
     return QJsonDocument::fromJson(file.readAll()).object()["tabs"].toObject()
         ["discardHiddenTabsAfterMinutes"].toInt(0);
+}
+
+inline QMenu *nativeMenu(QWidget *page) {
+    if (!page || !page->inherits("Ladybird::Tab")) return nullptr;
+    for (auto *menu : page->findChildren<QMenu *>(Qt::FindDirectChildrenOnly))
+        if (menu->title() == "Context menu") return menu;
+    return nullptr;
 }
 
 // Ladybird dims the icon and draws its own outer ring. Keep the site's icon
@@ -140,7 +165,7 @@ class Sleep final : public QObject {
                 }
             }
         }
-        if (background && enabled) {
+        if (background && enabled && !temporaryProfile()) {
             if (!tick.isActive()) tick.start();
         } else {
             tick.stop();
@@ -211,8 +236,8 @@ class Sleep final : public QObject {
         const int native = nativeMinutes();
         if (minutes(level,native)>=native) return;
         states[candidate].lastTry=now;
-        auto *menu = candidate->findChild<QMenu*>(Qt::FindDirectChildrenOnly);
-        if (!menu || menu->title()!="Context menu" || menu->isVisible()) return;
+        auto *menu = nativeMenu(candidate);
+        if (!menu || menu->isVisible()) return;
         // Ask Ladybird for fresh eligibility, without displaying the menu.
         // A group has a different action label. Never auto-trigger that action.
         QPointer<QMenu> guard(menu);
@@ -236,15 +261,28 @@ public:
         connect(&tick,&QTimer::timeout,this,&Sleep::check);
     }
 
-    void attach(QTabBar *bar) {
-        if (!bar->inherits("Ladybird::TabBar")) return;
-        for (const auto &s : strips) if (s.bar==bar) return;
+    bool hasNativeMenu(QWidget *window) const {
+        for (const auto &strip : strips) {
+            if (!strip.valid() || strip.bar->window() != window) continue;
+            if (auto *page = strip.stack->currentWidget()) {
+                auto *menu = nativeMenu(page);
+                if (!menu) continue;
+                for (auto *action : menu->actions())
+                    if (action->parent() == page && action->text() == "&Unload Tab") return true;
+            }
+        }
+        return false;
+    }
+
+    bool attach(QTabBar *bar) {
+        if (!bar->inherits("Ladybird::TabBar")) return false;
+        for (const auto &s : strips) if (s.bar==bar) return true;
         auto *container=bar->parentWidget();
         while (container && !container->inherits("Ladybird::TabWidget"))
             container=container->parentWidget();
-        if (!container) return;
+        if (!container) return false;
         auto *stack=container->findChild<QStackedWidget*>();
-        if (!stack) return;
+        if (!stack) return false;
         strips.append({bar,stack});
         connect(stack,&QStackedWidget::widgetRemoved,this,&Sleep::schedule);
 #if QT_VERSION >= QT_VERSION_CHECK(6,9,0)
@@ -256,6 +294,7 @@ public:
         connect(bar,&QTabBar::tabMoved,this,&Sleep::schedule);
         connect(bar,&QObject::destroyed,this,&Sleep::schedule);
         schedule();
+        return true;
     }
 
     void addOption(QMenu *menu) {

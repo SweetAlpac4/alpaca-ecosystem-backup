@@ -80,7 +80,7 @@ ramtop
 
 [Ladybird Rosé Pine](apps/ladybird/) memerlukan Ladybird dengan profil `default`, Python 3, systemd pengguna, dan port lokal `127.0.0.1:27461` yang tersedia. Gunakan FontAwesome, Ubuntu Sans dan Ubuntu Mono untuk tampilan seperti pratinjau. Modul `ghostty` menyediakan berkas tema dan motif. Aset PNG sudah disertakan.
 
-Tombol jendela opsional memakai plugin Qt 6. Peluncur mencari Ladybird di `~/.local/opt/ladybird/bin/ladybird` dan `/opt/ladybird/bin/ladybird`. Biner plugin disertakan untuk Linux x86-64 dan diuji dengan Qt 6.10.2. Untuk membangun ulang, pasang `g++`, `pkg-config`, `qt6-base-dev` dan `qt6-base-dev-tools`, lalu jalankan `~/.local/share/ladybird-rose/controls/build.sh`.
+Tombol jendela memakai plugin Qt 6 dan peluncur `/usr/bin/ladybird` dari APT. Pemeriksa memilih pustaka runtime berdasarkan dependensi executable, kemudian membangun plugin dengan `g++`, `pkg-config`, `qt6-base-dev`, dan `qt6-base-dev-tools` jika perlu. Plugin siap pakai disimpan di cache pengguna setelah lolos pengujian dengan profil terpisah.
 
 ## ZapFast
 

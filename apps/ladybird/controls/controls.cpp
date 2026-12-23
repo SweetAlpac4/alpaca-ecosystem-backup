@@ -6,6 +6,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPointer>
@@ -111,12 +112,24 @@ QIcon kitten() {
     return QIcon(pixels);
 }
 
-void addMemoryButton(QWidget *bar, Rose::Sleep &sleep) {
-    auto *row = qobject_cast<QHBoxLayout *>(bar->layout());
-    if (!row || bar->findChild<QToolButton *>("RoseRamtop")) return;
+bool placeMemoryButton(QWidget *window, Rose::Sleep &sleep) {
+    // Ladybird reparents Downloads into the sidebar footer when the toolbar
+    // changes arrangement. Use that native slot in both layouts.
+    auto *downloads = window->findChild<QToolButton *>("LadybirdDownloadsButton");
+    if (!downloads) return false;
+    auto *host = downloads->parentWidget();
+    auto *row = qobject_cast<QHBoxLayout *>(host->layout());
+    if (!row || row->indexOf(downloads) < 0) return false;
+    if (auto *cat = window->findChild<QToolButton *>("RoseRamtop")) {
+        if (row->indexOf(cat) < 0) {
+            row->insertWidget(row->indexOf(downloads) + 1, cat, 0, Qt::AlignVCenter);
+            cat->show();
+        }
+        return true;
+    }
     const auto path = QDir::homePath() + "/.local/bin/ramtop";
-    if (!QFileInfo(path).isExecutable()) return;
-    auto *cat = new QToolButton(bar);
+    if (!QFileInfo(path).isExecutable()) return true;
+    auto *cat = new QToolButton(host);
     cat->setObjectName("RoseRamtop");
     cat->setAutoRaise(true);
     cat->setAccessibleName("RAMtop");
@@ -124,8 +137,8 @@ void addMemoryButton(QWidget *bar, Rose::Sleep &sleep) {
     cat->setFixedSize(34,28);
     cat->setIconSize(QSize(26,20));
     cat->setIcon(kitten());
-    auto *feedback = bar->findChild<QToolButton *>("LadybirdFeedbackButton");
-    row->insertWidget(feedback ? row->indexOf(feedback) : row->count(),cat);
+    row->insertWidget(row->indexOf(downloads) + 1, cat, 0, Qt::AlignVCenter);
+    cat->show();
     auto open = [cat,path] {
         if (!QProcess::startDetached(path,QStringList{}))
             QMessageBox::warning(cat,"RAMtop","RAMtop tidak bisa dibuka.");
@@ -145,7 +158,10 @@ void addMemoryButton(QWidget *bar, Rose::Sleep &sleep) {
     menu->addSeparator();
     menu->addAction("Buka RAMtop",cat,open);
     menu->addAction("Atur hibernasi otomatis…",cat,[]{
-        QProcess::startDetached(QCoreApplication::applicationFilePath(),{"about:settings#memory"});
+        if (Rose::temporaryProfile()) return;
+        auto arguments = Rose::profileArguments();
+        arguments.append("about:settings#memory");
+        QProcess::startDetached(QCoreApplication::applicationFilePath(), arguments);
     });
     sleep.addOption(menu);
     // Snapshot on request only. Don't block the GUI or start a polling service.
@@ -163,6 +179,7 @@ void addMemoryButton(QWidget *bar, Rose::Sleep &sleep) {
         if (read->state()==QProcess::NotRunning) read->start();
         menu->popup(cat->mapToGlobal(QPoint(0,cat->height()+4)));
     });
+    return true;
 }
 
 // The Hub may decline a discard without reporting which condition blocked it.
@@ -253,46 +270,101 @@ void prepareHibernation(QMenu *menu) {
     }
 }
 
-class ToolbarFilter final : public QObject {
-    Rose::Sleep sleep;
-    bool eventFilter(QObject *o, QEvent *e) override {
-        if (e->type() != QEvent::Show || !o->isWidgetType()) return false;
-        auto *g = static_cast<QWidget *>(o);
-        auto name = g->objectName();
-        if (name == "LadybirdNavigationToolbar") addMemoryButton(g,sleep);
-        if (auto *tabs=qobject_cast<QTabBar *>(g)) sleep.attach(tabs);
-        if (auto *menu = qobject_cast<QMenu *>(g)) prepareHibernation(menu);
-        if (name != "LadybirdToolbarWindowControls" && name != "LadybirdTabStripWindowControls"
-            && name != "LadybirdMenuBarWindowControls") return false;
-        auto *row = qobject_cast<QHBoxLayout *>(g->layout());
-        if (!row || row->count() != 3) return false;
-        QToolButton *close=nullptr, *mini=nullptr, *zoom=nullptr;
-        for (int i=0; i<3; ++i) {
-            auto *b = qobject_cast<QToolButton *>(row->itemAt(i)->widget());
-            if (!b) return false;
-            if (b->objectName() == "LadybirdCloseWindowButton") close=b;
-            else if (b->toolTip()=="Minimize") mini=b;
-            else if (b->toolTip()=="Maximize" || b->toolTip()=="Restore") zoom=b;
+bool styleControls(QWidget *group) {
+    auto *row = qobject_cast<QHBoxLayout *>(group->layout());
+    if (!row) return false;
+    QToolButton *close=nullptr, *mini=nullptr, *zoom=nullptr;
+    for (auto *button : group->findChildren<QToolButton *>(Qt::FindDirectChildrenOnly)) {
+        if (button->objectName() == "LadybirdCloseWindowButton") close=button;
+        else if (button->toolTip()=="Minimize") mini=button;
+        else if (button->toolTip()=="Maximize" || button->toolTip()=="Restore") zoom=button;
+    }
+    if (!close || !mini || !zoom) return false;
+    if (!group->property("roseControls").toBool()) {
+        new Lights(group, close, mini, zoom);
+        group->setProperty("roseControls", true);
+        // The desktop can omit minimize or maximize from its decoration.
+        // Ladybird still creates and connects these buttons.
+        for (auto *button : {close, mini, zoom}) {
+            if (row->indexOf(button) < 0) row->addWidget(button);
+            button->setFixedWidth(21);
+            button->show();
         }
-        if (!close || !mini || !zoom) return false;
-        if (!g->property("roseControls").toBool()) {
-            new Lights(g, close, mini, zoom);
-            g->setProperty("roseControls",true);
-        }
-        place(row,close,0);
-        place(row,mini,1);
-        for (auto *b : {close, mini, zoom}) b->setFixedWidth(21);
         row->setSpacing(0);
         row->setContentsMargins(3,0,5,0);
-        g->setFixedWidth(71);
-        auto *bar=g->parentWidget();
-        if (bar && name=="LadybirdToolbarWindowControls") {
-            auto *outer = qobject_cast<QHBoxLayout *>(bar->layout());
-            if (outer && outer->indexOf(g)>=0) {
-                place(outer,g,0);
-                auto *rule=bar->findChild<QWidget *>("LadybirdToolbarWindowControlsSeparator",Qt::FindDirectChildrenOnly);
-                if (rule) place(outer,rule,1);
-            }
+        group->setFixedWidth(71);
+    }
+    if (row->direction() != QBoxLayout::LeftToRight)
+        row->setDirection(QBoxLayout::LeftToRight);
+    place(row, close, 0);
+    place(row, mini, 1);
+
+    auto *parent = group->parentWidget();
+    if (!parent) return false;
+    if (auto *menu = qobject_cast<QMenuBar *>(parent);
+        menu && menu->cornerWidget(Qt::TopRightCorner) == group) {
+        menu->setCornerWidget(nullptr, Qt::TopRightCorner);
+        if (auto *corner = menu->cornerWidget(Qt::TopLeftCorner)) {
+            if (auto *leading = qobject_cast<QHBoxLayout *>(corner->layout()))
+                leading->insertWidget(0, group);
+        }
+        group->show();
+    } else if (auto *outer = qobject_cast<QHBoxLayout *>(parent->layout());
+               outer && outer->indexOf(group) >= 0) {
+        place(outer, group, 0);
+        if (parent->objectName() == "LadybirdNavigationToolbar") {
+            auto *separator = parent->findChild<QWidget *>("LadybirdToolbarWindowControlsSeparator", Qt::FindDirectChildrenOnly);
+            if (separator) place(outer, separator, 1);
+        }
+    }
+    return true;
+}
+
+class ToolbarFilter final : public QObject {
+    Rose::Sleep sleep;
+    bool probe = qEnvironmentVariableIsSet("ROSE_LADYBIRD_PROBE");
+
+    void updateWindow(QWidget *window) {
+        bool controls = false, toolbar = false, tabs = false;
+        for (const auto *name : {"LadybirdToolbarWindowControls", "LadybirdTabStripWindowControls", "LadybirdMenuBarWindowControls"}) {
+            if (auto *group = window->findChild<QWidget *>(name))
+                controls |= styleControls(group);
+        }
+        if (window->findChild<QWidget *>("LadybirdNavigationToolbar"))
+            toolbar = placeMemoryButton(window, sleep);
+        for (auto *bar : window->findChildren<QTabBar *>())
+            tabs |= sleep.attach(bar);
+        if (probe && controls && toolbar && tabs && sleep.hasNativeMenu(window)) {
+            qInfo("rosecontrols: compatible browser window");
+            probe = false;
+            QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+        }
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override {
+        const auto type = event->type();
+        if ((type != QEvent::Show && type != QEvent::LayoutRequest) || !object->isWidgetType())
+            return false;
+        auto *widget = static_cast<QWidget *>(object);
+        if (type == QEvent::Show) {
+            if (auto *menu = qobject_cast<QMenu *>(widget);
+                menu && menu->title() == "Context menu" && menu->parentWidget()
+                && menu->parentWidget()->inherits("Ladybird::Tab"))
+                prepareHibernation(menu);
+        }
+        const auto name = widget->objectName();
+        if (!(type == QEvent::Show && widget->inherits("Ladybird::BrowserWindow"))
+            && name != "LadybirdNavigationToolbar"
+            && name != "LadybirdSidebarFooter" && name != "LadybirdTabStrip"
+            && name != "LadybirdMenuBar" && !name.endsWith("WindowControls"))
+            return false;
+        auto *window = widget->window();
+        if (window->inherits("Ladybird::BrowserWindow") && !window->property("roseUpdatePending").toBool()) {
+            window->setProperty("roseUpdatePending", true);
+            QTimer::singleShot(0, window, [this, window] {
+                window->setProperty("roseUpdatePending", false);
+                updateWindow(window);
+            });
         }
         return false;
     }
@@ -306,6 +378,7 @@ public:
     QObject *create(const QString &, const QString &) override {
         if (!QCoreApplication::applicationFilePath().endsWith("/ladybird")) return nullptr;
         auto *filter=new ToolbarFilter;
+        filter->setParent(qApp);
         qApp->installEventFilter(filter);
         return filter;
     }

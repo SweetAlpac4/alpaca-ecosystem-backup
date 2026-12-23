@@ -1,8 +1,6 @@
 #!/usr/bin/python3
-"""Render a local tab on Ghostty changes. Only explicit apply/rollback edits Ladybird."""
+"""Render the local new tab on Ghostty theme changes."""
 import base64
-import fcntl
-import json
 import os
 from pathlib import Path
 import sys
@@ -11,15 +9,6 @@ import tempfile
 home = Path.home()
 root = Path(__file__).resolve().parent
 ghostty = home / '.config/ghostty/auto'
-profile = Path('Ladybird/Profiles/default')
-settings = home / '.config' / profile / 'Settings.json'
-runtime = Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / profile
-backup = home / '.local/state/ladybird-rose/original.json'
-changes = {
-    'newTabPageURL': 'http://127.0.0.1:27461/',
-    'appearance.colorTheme': 'lavender',
-    'tabs.discardHiddenTabsAfterMinutes': 30,
-}
 
 
 def atomic(path, content):
@@ -57,50 +46,8 @@ def render():
     atomic(root / 'tab.html', html)
 
 
-def edit(restore):
-    runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (runtime / 'startup.lock').open('a') as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            sys.exit('Tutup Ladybird sepenuhnya dulu.')
-        for name in ('Ladybird.pid', 'Ladybird.pid.ui'):
-            pid_file = runtime / name
-            if pid_file.exists() and any((Path('/proc') / pid).is_dir()
-                                         for pid in pid_file.read_text().split() if pid.isdigit()):
-                sys.exit('Tutup Ladybird sepenuhnya dulu.')
-        raw = settings.read_bytes()
-        data = json.loads(raw)
-        def field(path):
-            section, _, key = path.rpartition('.')
-            return (data[section] if section else data), key
-        backup.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if restore:
-            values = json.loads(backup.read_text())
-        else:
-            values = changes
-            if not backup.exists():
-                old = {}
-                for path in changes:
-                    target, key = field(path)
-                    old[path] = target[key]
-                atomic(backup, json.dumps(old, indent=2) + '\n')
-        for path in changes:
-            target, key = field(path)
-            if not restore or target.get(key) == changes[path]:
-                target[key] = values[path]
-        if raw != settings.read_bytes():
-            sys.exit('Pengaturan berubah selama proses. Coba lagi.')
-        atomic(settings, json.dumps(data, ensure_ascii=False, separators=(',', ':')))
-
-
 if __name__ == '__main__':
-    command = sys.argv[1:] or ['render']
-    if command in (['apply'], ['render']):
+    if sys.argv[1:] in ([], ['render']):
         render()
-        if command == ['apply']:
-            edit(False)
-    elif command == ['rollback']:
-        edit(True)
     else:
-        sys.exit('sync.py [apply|render|rollback]')
+        sys.exit('sync.py [render]')

@@ -4,31 +4,25 @@
 
 Tab baru mengikuti tema Moon atau Mist dan motif Seigaiha, Kontur atau polos dari Ghostty. Tanpa konfigurasi Ghostty, halaman memakai Moon dan Seigaiha. Kota dan kucing berasal dari [Kota](../../terminal/kota/) dan [Pinfetch](../../terminal/pinfetch/). Semua gambar tersedia secara lokal.
 
-## Pindah laptop
+## Instalasi dan pembaruan APT
 
-Pasang Ladybird dan buka sekali untuk membuat profil `default`. Tutup semua jendela Ladybird. Dari direktori utama repo, jalankan sebagai pengguna biasa.
+Pasang Ladybird dari [kanal paket resmi](https://ladybird.org/download/#linux). Dari akar repo:
 
 ```sh
-./restore.py --only ladybird
+sudo apt install g++ pkg-config qt6-base-dev qt6-base-dev-tools
+./restore.py --only ladybird ramtop
+~/.local/bin/ladybird-controls check
 ~/.local/bin/ladybird-rose apply
 ~/.local/bin/ladybird-controls apply
-~/.local/bin/ladybird-rose status
-~/.local/bin/ladybird-controls status
 ```
 
-Gunakan `./restore.py --only ghostty ladybird` untuk membawa konfigurasi Ghostty juga. Lihat [kebutuhan sistem](../../REQUIREMENTS.md#ladybird).
+Uji dengan menjalankan `~/.local/share/ladybird-rose/controls/run --temporary-profile` sebelum mengaktifkan peluncur harian. Tutup browser sebelum berganti peluncur agar proses baru tidak diteruskan ke jendela lama. Untuk SDK Ubuntu yang diekstrak ke direktori pengguna, misalnya setelah `apt download qt6-base-dev qt6-base-dev-tools` dan `dpkg-deb -x`, set `ROSE_QT_SDK` ke direktori tempat kedua paket diekstrak saat menjalankan `ladybird-controls check`.
 
-## Pembaruan Ladybird
+Peluncur selalu memakai `/usr/bin/ladybird`. Ia mendeteksi perubahan pada executable, Hub, pustaka Qt yang digunakan, dan cache linker saat browser dibuka. Pemeriksa membaca versi dari biner dan QtCore, menyimpan plugin sesuai sumber dan runtime Qt, lalu menguji pemuatan plugin serta kontrak widget dan menu native dengan profil terpisah. Pembaruan browser tanpa perubahan ABI dapat memakai kembali plugin yang sudah dikompilasi setelah diuji ulang. Jika build atau pemeriksaan gagal, peluncur menjalankan browser APT secara langsung. Jalankan kembali `ladybird-controls check` setelah memperbaiki dependensi. Tidak ada layanan pemantau pembaruan.
 
-Gunakan [kanal paket resmi Ladybird](https://ladybird.org/download/#linux) untuk memperbarui browser. Pada Ubuntu dengan repo Ladybird terpasang, jalankan `sudo apt update` dan `sudo apt install --only-upgrade ladybird`. Modul tema dapat dipulihkan secara terpisah.
+Installer menjaga pengaturan semua profil. Untuk profil baru, pilih `http://127.0.0.1:27461/` sebagai tab baru, Lavender sebagai aksen, dan 30 menit sebagai waktu pelepasan tab latar melalui pengaturan native Ladybird. Profil harian yang sudah memakai pengaturan itu dapat langsung menggunakannya. Systemd menjalankan layanan singkat saat sambungan tiba di loopback dan memperbarui halaman saat tema atau motif Ghostty berubah.
 
-Peluncur juga mendukung paket DEB resmi yang diekstrak ke direktori pengguna. Ekstrak paket dengan `dpkg-deb -x`, simpan seluruh direktori hasil ekstraksi `opt/ladybird` di `~/.local/opt/`, lalu pastikan binernya bisa diakses di `~/.local/opt/ladybird/bin/ladybird`. Peluncur tema memakai biner itu jika tersedia. Untuk kembali mengikuti pembaruan APT, pindahkan direktori atau tautan pengguna tersebut. Jalankan `ladybird --version` untuk memeriksa versi yang dipakai peluncur. Versi yang diuji adalah [2026.51.1](https://github.com/LadybirdBrowser/ladybird/releases/tag/2026.51.1).
-
-Pemulihan hanya menyalin berkas tema, peluncur dan unit systemd. Perintah `apply` mengatur aksen Lavender, alamat tab baru, dan pelepasan tab latar setelah 30 menit. Tab yang dilepas dimuat ulang saat dipilih. Profil, riwayat dan akun browser tetap di laptop masing-masing.
-
-Systemd menerima permintaan di `127.0.0.1:27461`. Setiap permintaan menjalankan proses singkat untuk mengirim halaman lokal. Ladybird bisa berbagi perender antartab baru. [Hasil pengujian RAM dan CPU](benchmark.md) mencakup satu, tiga dan lima tab.
-
-Untuk pengembangan engine dan pengujian alpaca.web.id, lihat [baseline rendering](BENCHMARK.md), [temuan kompatibilitas](RENDERING_ISSUES.md), [inventaris kustomisasi dan jalur build](PATCHES.md), serta [checkpoint](PROGRESS.md).
+Hasil migrasi tersedia di [catatan 2026.52.0](MIGRATION-2026.52.md). Inventaris dan investigasi versi sebelumnya tersedia di [PATCHES.md](PATCHES.md) dan [PROGRESS.md](PROGRESS.md).
 
 ## Tombol jendela ala macOS
 
@@ -38,7 +32,7 @@ Tombol merah menutup jendela, kuning meminimalkan, dan hijau memperbesar atau me
 
 Aktivasi tombol bersifat opsional. Perintah `ladybird-controls apply` membuat peluncur pengguna dari berkas desktop Ladybird di mesin tujuan. Tutup semua jendela dan buka kembali dari menu aplikasi atau perintah `ladybird`. Menjalankan biner di `/opt` secara langsung melewati plugin.
 
-Jika arsitektur atau versi Qt berbeda, ikuti [petunjuk kompilasi](../../REQUIREMENTS.md#ladybird) sebelum mengaktifkan tombol. Pemulihan memperbarui plugin bawaan versi sebelumnya dan mempertahankan hasil kompilasi lokal. Jalankan `build.sh` untuk memperbarui hasil kompilasi sendiri.
+Di sidebar penuh, ikon kucing mengikuti slot tombol unduhan ke bagian bawah sidebar. Saat dekorasi sisi klien aktif, font dan tema browser tetap mengikuti preferensi Ladybird dan desktop.
 
 ## ChatGPT web
 
@@ -58,7 +52,7 @@ Pembaruan struktur digabung selama 80 ms. Penambahan teks biasa tidak memicu pem
 Pulihkan kedua modul dengan `./restore.py --only ladybird ramtop` lalu ikuti langkah aktivasi di atas. Plugin menambahkan ikon kucing di sebelah kanan bilah alamat jika `~/.local/bin/ramtop` tersedia. Tutup semua jendela dan buka ulang Ladybird setelah memperbarui plugin.
 
 - Klik kucing untuk membuka [RAMtop](../ramtop/). Tekan `F5` di RAMtop untuk memperbarui daftar aplikasi.
-- Klik kanan kucing untuk melihat total PSS dan jumlah proses Ladybird di akun Linux yang sama. Profil khusus AlpacaGPT dihitung terpisah oleh RAMtop. Pilih **Atur hibernasi otomatis** untuk membuka pengaturan Memory pada profil default.
+- Klik kanan kucing untuk melihat total PSS dan jumlah proses Ladybird di akun Linux yang sama. Profil khusus AlpacaGPT dihitung terpisah oleh RAMtop. Pilih **Atur hibernasi otomatis** untuk membuka pengaturan Memory pada profil yang sedang digunakan.
 - Klik kanan tab latar dan pilih **Hibernasi Tab**. Ini memakai aksi **Unload Tab** bawaan. Tab tetap ada dan dimuat ulang saat dipilih. Simpan isian penting sebelum hibernasi manual.
 - Jika muncul **Hibernasi Tab…**, klik untuk melihat pilihan saat Ladybird memblokir hibernasi. Buka situs berbeda di jendela yang sama lalu coba lagi. Jika halaman pernah menerima ketikan, simpan draf sebelum memuat ulang. Setelah halaman selesai dimuat, klik kanan lagi dan periksa jumlah tab yang akan dihibernasikan.
 
@@ -74,7 +68,7 @@ Klik kanan kucing untuk melihat batas waktu dan mengaktifkan atau menonaktifkan 
 | Di atas 10% hingga 20% | 15 menit |
 | 10% atau kurang | 5 menit |
 
-Plugin menunggu dua pembacaan berurutan di tingkat yang sama dan mencoba paling banyak satu tab setiap 30 detik. Saat RAM pulih, batas naik kembali pada 13% dan 23% agar fluktuasi kecil tidak sering mengubah mode. Jika waktu bawaan lebih pendek, Ladybird tetap mengaturnya. Nilai nol, profil sementara dan peluncuran dengan `--profile` menonaktifkan percepatan ini. Pilihan tersimpan di `~/.config/ladybird-rose/controls.ini`. Pengaturan profil browser tidak diubah.
+Plugin menunggu dua pembacaan berurutan di tingkat yang sama dan mencoba paling banyak satu tab setiap 30 detik. Saat RAM pulih, batas naik kembali pada 13% dan 23% agar fluktuasi kecil tidak sering mengubah mode. Jika waktu bawaan lebih pendek, Ladybird tetap mengaturnya. Nilai nol dan profil sementara menonaktifkan percepatan ini. Profil bernama dan profil dengan lokasi eksplisit memakai pengaturannya sendiri. Pilihan tersimpan di `~/.config/ladybird-rose/controls.ini`. Pengaturan profil browser tidak diubah.
 
 Plugin memakai aksi **Unload Tab** untuk satu tab latar yang lolos pemeriksaan Ladybird. Tab aktif, tab bersemat, tab dengan perubahan yang terdeteksi dan aksi yang akan melepas beberapa tab sekaligus dilewati. Jika indikator suara, mikrofon, kamera atau lokasi terdeteksi, plugin menunda hibernasi adaptif di semua jendela. [Mekanisme bawaan Ladybird](https://github.com/LadybirdBrowser/ladybird/blob/2026.51.0/Libraries/LibWebView/TabDiscarder.cpp) tetap berjalan secara terpisah, termasuk saat memori kritis. Untuk pekerjaan latar yang harus terus berjalan, sematkan tab.
 
@@ -82,8 +76,8 @@ Plugin memakai aksi **Unload Tab** untuk satu tab latar yang lolos pemeriksaan L
 
 Bulan sabit dan bintang muncul pada ikon tab yang belum dimuat atau sudah dilepas, termasuk saat bilah vertikal diciutkan. Pilih tab untuk memuat halaman dan mengembalikan ikon situs. Penanda tetap berfungsi jika mode adaptif dimatikan. [Lihat hasil uji](benchmark.md#hibernasi-adaptif).
 
-## Kembali ke pengaturan awal
+## Rollback dan pencopotan
 
-Untuk mengembalikan tombol asli, jalankan `~/.local/bin/ladybird-controls rollback` lalu buka ulang Ladybird. Tema tab baru tetap aktif.
-
-Tutup Ladybird dan jalankan `~/.local/bin/ladybird-rose rollback`. Perintah ini menonaktifkan unit tema dan mengembalikan tiga nilai dari `~/.local/state/ladybird-rose/original.json` selama nilainya masih sesuai dengan tema. Perubahan manual lain tetap tersimpan.
+- `ladybird-controls rollback` mengembalikan peluncur yang tersimpan saat aktivasi. Tutup dan buka kembali browser.
+- `ladybird-controls uninstall` juga menghapus plugin hasil build, cache validasi, dan modul peluncur yang dipasang di direktori pengguna.
+- Layanan tab baru berdiri sendiri. Untuk menonaktifkannya, ubah pilihan tab baru lewat pengaturan native Ladybird, lalu jalankan `ladybird-rose rollback`. Installer tidak menyunting profil.

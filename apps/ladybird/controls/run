@@ -1,15 +1,3 @@
 #!/bin/sh
-# Scope the optional Qt plugin to this Ladybird launch.
 dir=$(dirname "$(readlink -f "$0")")
-if [ -r "$dir/plugins/generic/librosecontrols.so" ]; then
-    export QT_PLUGIN_PATH="$dir/plugins${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
-    export QT_QPA_GENERIC_PLUGINS="rosecontrols${QT_QPA_GENERIC_PLUGINS:+,$QT_QPA_GENERIC_PLUGINS}"
-fi
-if [ "${LADYBIRD_CHATGPT:-1}" != 0 ] && [ -r "$dir/chatgpt/manifest.json" ]; then
-    set -- --load-extension "$dir/chatgpt" "$@"
-fi
-browser=/opt/ladybird/bin/ladybird
-if [ -x "$HOME/.local/opt/ladybird/bin/ladybird" ]; then
-    browser="$HOME/.local/opt/ladybird/bin/ladybird"
-fi
-exec "$browser" "$@"
+exec /usr/bin/python3 -B "$dir/manage.py" launch "$@"
